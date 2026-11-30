@@ -41,11 +41,12 @@ class VoronoiGrid(pg.Grid):
             assert np.all(vrt[:2] >= -tol) and np.all(vrt[:2] <= 1 + tol), (
                 "Points must be in the unit square"
             )
-        seeds = vrt[:2, :]
-        self.num_seeds = seeds.shape[1]
+        self.seeds = np.vstack((vrt[:2, :], np.zeros(vrt.shape[1])))
+        self.num_seeds = self.seeds.shape[1]
 
         # We use level sets if there are seeds on the boundary and mirror otherwise.
-        has_bdry_seeds = np.any(seeds <= tol) or np.any(seeds >= 1 - tol)
+        seeds_2d = self.seeds[:2]
+        has_bdry_seeds = np.any(seeds_2d <= tol) or np.any(seeds_2d >= 1 - tol)
         if has_bdry_seeds:
             # Place ghost seeds at the far corners to identify unbounded regions.
             ghost_seeds = np.array(
@@ -55,14 +56,14 @@ class VoronoiGrid(pg.Grid):
                 ]
             )
         else:
-            ghost_seeds = self.mirror_seeds(seeds)
+            ghost_seeds = self.mirror_seeds()
 
         # Use Scipy to generate the Voronoi grid
-        vor = scipy.spatial.Voronoi(np.hstack((seeds, ghost_seeds)).T)
+        vor = scipy.spatial.Voronoi(np.hstack((seeds_2d, ghost_seeds)).T)
 
         # Construct the grid topology and add the third coordinate to the nodes
-        self.grid_topology(vor)
-        self.nodes = np.vstack((self.nodes, np.zeros(self.nodes.shape[1])))
+        nodes = self.grid_topology(vor)
+        self.nodes = np.vstack((nodes, np.zeros(nodes.shape[1])))
 
         if has_bdry_seeds:
             self.cut_to_unit_square()
@@ -70,17 +71,15 @@ class VoronoiGrid(pg.Grid):
         name = kwargs.get("name", "VoronoiGrid")
         super().__init__(self.dim, self.nodes, self.face_nodes, self.cell_faces, name)
 
-    def mirror_seeds(self, seeds: np.ndarray) -> np.ndarray:
+    def mirror_seeds(self) -> np.ndarray:
         """
-        Reflects the seeds across the four sides of the unit square.
-
-        Args:
-            seeds (np.ndarray): The seed points, strictly inside the unit square, of
-                shape (2, num_seeds).
+        Reflects the seeds, which are strictly inside the unit square, across its four
+        sides.
 
         Returns:
             np.ndarray: The reflected seeds, of shape (2, 4 * num_seeds).
         """
+        seeds = self.seeds[:2]
         return np.hstack(
             [
                 np.vstack((-seeds[0], seeds[1])),
@@ -94,7 +93,8 @@ class VoronoiGrid(pg.Grid):
         """
         Cuts the grid, which covers the unit square, to the square with levelset
         remeshing, and removes the cells outside of it. Updates self.nodes,
-        self.face_nodes, and self.cell_faces.
+        self.face_nodes, and self.cell_faces, and reorders self.seeds to match the
+        new numbering of the cells.
         """
         sd = pg.Grid(2, self.nodes, self.face_nodes, self.cell_faces, "VoronoiGrid")
 
@@ -120,6 +120,12 @@ class VoronoiGrid(pg.Grid):
         self.face_nodes = sd_part.face_nodes
         self.cell_faces = sd_part.cell_faces
 
+        # The remeshing renumbers the cells. Each seed can be associated with the
+        # nearest cell center.
+        centers = sd.cell_centers[:2, sd_part.parent_cell_ind]
+        _, seed_of_cell = scipy.spatial.KDTree(self.seeds[:2].T).query(centers.T)
+        self.seeds = self.seeds[:, seed_of_cell]
+
     def generate_internal_pts(self, num_pts: int, **kwargs) -> np.ndarray:
         """
         Generate random internal points in the unit square.
@@ -138,7 +144,13 @@ class VoronoiGrid(pg.Grid):
 
         return np.random.rand(2, num_pts)
 
-    def grid_topology(self, vor: scipy.spatial.Voronoi) -> None:
+    def move_cell_centers_to_seeds(self) -> None:
+        """
+        Sets the cell centers to the seeds. Call this after compute_geometry.
+        """
+        self.cell_centers = self.seeds
+
+    def grid_topology(self, vor: scipy.spatial.Voronoi) -> np.ndarray:
         """
         Computes the grid topology from a Voronoi diagram in 2D or 3D.
 
@@ -148,12 +160,15 @@ class VoronoiGrid(pg.Grid):
         by vor.ridge_points and vor.ridge_vertices.
 
         It uses self.dim and self.num_seeds, so a subclass must set them before
-        calling this method. It sets self.nodes, of shape (dim, num_nodes),
-        self.face_nodes, and self.cell_faces.
+        calling this method. It sets self.face_nodes and self.cell_faces.
 
         Args:
             vor (scipy.spatial.Voronoi): The Voronoi diagram, in which the first
                 num_seeds points generate the cells and the rest are ghost seeds.
+
+        Returns:
+            np.ndarray: The node coordinates in the coordinates of the Voronoi
+            diagram, of shape (dim, num_nodes).
         """
         face_seeds, face_vertices = self.filter_voronoi_faces(vor)
 
@@ -162,9 +177,11 @@ class VoronoiGrid(pg.Grid):
 
         vertices = vor.vertices.T
         face_nodes = self.compute_face_nodes(vertices, face_vertices, face_vector)
-        self.nodes, self.face_nodes = self.remove_unused_nodes(vertices, face_nodes)
+        nodes, self.face_nodes = self.remove_unused_nodes(vertices, face_nodes)
 
-        self.cell_faces = self.compute_cell_faces(face_seeds, face_vector)
+        self.cell_faces = self.compute_cell_faces(nodes, face_seeds, face_vector)
+
+        return nodes
 
     def filter_voronoi_faces(
         self, vor: scipy.spatial.Voronoi
@@ -239,7 +256,8 @@ class VoronoiGrid(pg.Grid):
     ) -> np.ndarray:
         """
         Orders the vertices of convex planar polygons counterclockwise around their
-        normal vectors, for all polygons at once.
+        normal vectors. We use the fact that the normals are known and the polygons are
+        planar.
 
         Args:
             vertices (np.ndarray): The coordinates of all vertices, of shape
@@ -254,31 +272,32 @@ class VoronoiGrid(pg.Grid):
             within each polygon, with the polygons in their original order.
         """
         num_face_nodes = np.array([fv.size for fv in face_vertices])
-        face_ind = np.repeat(np.arange(num_face_nodes.size), num_face_nodes)
-        face_start = np.hstack((0, np.cumsum(num_face_nodes)[:-1]))
-        fn_indices = np.hstack(face_vertices)
+        faces = np.repeat(np.arange(num_face_nodes.size), num_face_nodes)
+        start_node = np.hstack((0, np.cumsum(num_face_nodes)[:-1]))
+        nodes = np.hstack(face_vertices)
 
-        # Project the vectors from the centers to the vertices onto the planes
+        # Compute the vectors from the centers to the vertices. These lie in the
+        # planes of the polygons, since the Voronoi faces are planar.
         unit_normals = face_normals / np.linalg.norm(face_normals, axis=0)
-        pts = vertices[:, fn_indices]
-        centers = np.add.reduceat(pts, face_start, axis=1) / num_face_nodes
-        rel_pts = pts - centers[:, face_ind]
-        normals = unit_normals[:, face_ind]
-        rel_pts -= normals * np.sum(normals * rel_pts, axis=0)
+        pts = vertices[:, nodes]
+        face_centers = np.add.reduceat(pts, start_node, axis=1) / num_face_nodes
+        rel_pts = pts - face_centers[:, faces]
 
         # Construct an in-plane basis for each polygon, using the vertex furthest
         # from its center. The stable lexsort picks the first one in case of ties.
         norms = np.linalg.norm(rel_pts, axis=0)
-        furthest = np.lexsort((-norms, face_ind))[face_start]
+        furthest = np.lexsort((-norms, faces))[start_node]
         tau_1 = rel_pts[:, furthest] / norms[furthest]
         tau_2 = np.cross(unit_normals, tau_1, axis=0)
 
-        # Sort the vertices of each polygon by their angle in its basis
+        # Compute the local angle for each face-node pair
         angles = np.arctan2(
-            np.sum(tau_2[:, face_ind] * rel_pts, axis=0),
-            np.sum(tau_1[:, face_ind] * rel_pts, axis=0),
+            np.sum(tau_2[:, faces] * rel_pts, axis=0),
+            np.sum(tau_1[:, faces] * rel_pts, axis=0),
         )
-        return fn_indices[np.lexsort((angles, face_ind))]
+
+        # Sort the vertices of each polygon by their angle in its basis
+        return nodes[np.lexsort((angles, faces))]
 
     def remove_unused_nodes(
         self, vertices: np.ndarray, face_nodes: sps.csc_array
@@ -304,7 +323,7 @@ class VoronoiGrid(pg.Grid):
         return vertices[:, keep_vertex], new_face_nodes
 
     def compute_cell_faces(
-        self, face_seeds: np.ndarray, face_vector: np.ndarray
+        self, nodes: np.ndarray, face_seeds: np.ndarray, face_vector: np.ndarray
     ) -> sps.csc_array:
         """
         Computes the cell-face connectivity.
@@ -313,6 +332,8 @@ class VoronoiGrid(pg.Grid):
         the cell of its second seed. The ghost seeds have no cell.
 
         Args:
+            nodes (np.ndarray): The node coordinates in the coordinates of the Voronoi
+                diagram, of shape (dim, num_nodes).
             face_seeds (np.ndarray): The two seeds of each face, of shape
                 (num_faces, 2).
             face_vector (np.ndarray): The vector from the first to the second seed of
@@ -327,7 +348,7 @@ class VoronoiGrid(pg.Grid):
             case 2:
                 # The normal is the tangent rotated clockwise
                 fn_ind = self.face_nodes.indices.reshape((-1, 2))
-                tangent = self.nodes[:, fn_ind[:, 1]] - self.nodes[:, fn_ind[:, 0]]
+                tangent = nodes[:, fn_ind[:, 1]] - nodes[:, fn_ind[:, 0]]
                 normal = np.vstack((tangent[1], -tangent[0]))
                 orientation = np.sign(np.einsum("ij,ij->j", normal, face_vector))
             case 3:
@@ -348,10 +369,6 @@ class VoronoiGrid(pg.Grid):
 class DualVoronoiGrid(VoronoiGrid):
     """
     The dual Voronoi grid of a simplicial grid, generated by its internal nodes.
-
-    Attributes:
-        seeds (np.ndarray): The internal nodes of the simplicial grid, of shape
-            (3, num_cells). Cell j is generated by seeds[:, j].
     """
 
     def __init__(self, sd: pg.Grid, **kwargs) -> None:
@@ -373,25 +390,36 @@ class DualVoronoiGrid(VoronoiGrid):
             sd (pg.Grid): The simplicial grid, in 2D or 3D, with its geometry
                 computed.
             **kwargs: Additional keyword arguments: "tol" for detecting cells that
-                cross a boundary plane, and "name" of the grid.
+                cross a boundary plane, "max_iter" for the maximum number of times
+                the Voronoi diagram is computed (default 10), and "name" of the grid.
+
+        Raises:
+            RuntimeError: If some cells still cross a boundary plane after max_iter
+                Voronoi diagrams.
         """
         self.dim = sd.dim
         self.seeds = sd.nodes[:, ~sd.tags["domain_boundary_nodes"]]
         self.num_seeds = self.seeds.shape[1]
+
         tol = kwargs.get("tol", 1e-8)
+        max_iter = kwargs.get("max_iter", 10)
 
         plane_normals, plane_offsets, face_plane = self.compute_boundary_planes(sd)
         reflect_array = self.compute_seed_plane_array(sd, face_plane)
 
-        while True:
+        # A point in the plane of sd, so that rotating relative to it keeps the offset
+        # of the plane from the origin
+        origin = sd.nodes[:, [0]]
+
+        for _ in range(max_iter):
             ghost_seeds = self.reflect_seeds(
                 reflect_array, plane_normals, plane_offsets
             )
-            pts = sd.rotation_matrix @ np.hstack((self.seeds, ghost_seeds))
+            pts = sd.rotation_matrix @ (np.hstack((self.seeds, ghost_seeds)) - origin)
             vor = scipy.spatial.Voronoi(pts.T)
 
-            self.grid_topology(vor)
-            self.nodes = sd.rotation_matrix.T @ self.nodes
+            nodes = self.grid_topology(vor)
+            self.nodes = sd.rotation_matrix.T @ nodes + origin
 
             # Reflect the seeds of the cells that cross a boundary plane
             crossing_cells = self.find_crossing_cells(plane_normals, plane_offsets, tol)
@@ -399,6 +427,11 @@ class DualVoronoiGrid(VoronoiGrid):
             if new_reflect.nnz == 0:
                 break
             reflect_array = reflect_array + new_reflect
+        else:
+            raise RuntimeError(
+                f"Some cells still cross a boundary plane after {max_iter} reflections."
+                "Is sd a convex polytope?"
+            )
 
         name = kwargs.get("name", "DualVoronoiGrid")
         pg.Grid.__init__(
@@ -517,9 +550,3 @@ class DualVoronoiGrid(VoronoiGrid):
         node_is_outside = plane_normals.T @ self.nodes > plane_offsets[:, None] + tol
 
         return sps.csc_array(node_is_outside) @ self.cell_nodes()
-
-    def move_cell_centers_to_seeds(self) -> None:
-        """
-        Sets the cell centers to the seeds. Call this after compute_geometry.
-        """
-        self.cell_centers = self.seeds
