@@ -62,8 +62,8 @@ class VoronoiGrid(pg.Grid):
         vor = scipy.spatial.Voronoi(np.hstack((seeds_2d, ghost_seeds)).T)
 
         # Construct the grid topology and add the third coordinate to the nodes
-        nodes = self.grid_topology(vor)
-        self.nodes = np.vstack((nodes, np.zeros(nodes.shape[1])))
+        vertices = self.grid_topology(vor)
+        self.nodes = np.vstack((vertices, np.zeros(vertices.shape[1])))
 
         if has_bdry_seeds:
             self.cut_to_unit_square()
@@ -167,21 +167,23 @@ class VoronoiGrid(pg.Grid):
                 num_seeds points generate the cells and the rest are ghost seeds.
 
         Returns:
-            np.ndarray: The node coordinates in the coordinates of the Voronoi
-            diagram, of shape (dim, num_nodes).
+            np.ndarray: The coordinates of the vertices that are nodes of the grid, in
+            the coordinates of the Voronoi diagram, of shape (dim, num_nodes).
         """
         face_seeds, face_vertices = self.filter_voronoi_faces(vor)
 
         # Each face is oriented by the vector from its first seed to its second seed
         face_vector = (vor.points[face_seeds[:, 1]] - vor.points[face_seeds[:, 0]]).T
 
-        vertices = vor.vertices.T
-        face_nodes = self.compute_face_nodes(vertices, face_vertices, face_vector)
-        nodes, self.face_nodes = self.remove_unused_nodes(vertices, face_nodes)
+        all_vertices = vor.vertices.T
+        face_nodes = self.compute_face_nodes(all_vertices, face_vertices, face_vector)
+        vertices, self.face_nodes = self.remove_unused_vertices(
+            all_vertices, face_nodes
+        )
 
-        self.cell_faces = self.compute_cell_faces(nodes, face_seeds, face_vector)
+        self.cell_faces = self.compute_cell_faces(vertices, face_seeds, face_vector)
 
-        return nodes
+        return vertices
 
     def filter_voronoi_faces(
         self, vor: scipy.spatial.Voronoi
@@ -274,12 +276,12 @@ class VoronoiGrid(pg.Grid):
         num_face_nodes = np.array([fv.size for fv in face_vertices])
         faces = np.repeat(np.arange(num_face_nodes.size), num_face_nodes)
         start_node = np.hstack((0, np.cumsum(num_face_nodes)[:-1]))
-        nodes = np.hstack(face_vertices)
+        vertices = np.hstack(face_vertices)
 
         # Compute the vectors from the centers to the vertices. These lie in the
         # planes of the polygons, since the Voronoi faces are planar.
         unit_normals = face_normals / np.linalg.norm(face_normals, axis=0)
-        pts = vertices[:, nodes]
+        pts = vertices[:, vertices]
         face_centers = np.add.reduceat(pts, start_node, axis=1) / num_face_nodes
         rel_pts = pts - face_centers[:, faces]
 
@@ -297,33 +299,33 @@ class VoronoiGrid(pg.Grid):
         )
 
         # Sort the vertices of each polygon by their angle in its basis
-        return nodes[np.lexsort((angles, faces))]
+        return vertices[np.lexsort((angles, faces))]
 
-    def remove_unused_nodes(
-        self, vertices: np.ndarray, face_nodes: sps.csc_array
+    def remove_unused_vertices(
+        self, all_vertices: np.ndarray, face_nodes: sps.csc_array
     ) -> Tuple[np.ndarray, sps.csc_array]:
         """
         Removes the Voronoi vertices that are not a node of any face, such as the
-        vertices between ghost seeds, and renumbers the remaining nodes.
+        vertices between ghost seeds, and renumbers the remaining vertices.
 
         Args:
-            vertices (np.ndarray): The coordinates of all Voronoi vertices, of shape
-                (dim, num_vertices).
+            all_vertices (np.ndarray): The coordinates of all Voronoi vertices, of
+                shape (dim, num_vertices).
             face_nodes (sps.csc_array): The face-node connectivity in terms of the
                 Voronoi vertices.
 
         Returns:
-            tuple[np.ndarray, sps.csc_array]: The coordinates of the used nodes, of
+            tuple[np.ndarray, sps.csc_array]: The coordinates of the used vertices, of
             shape (dim, num_nodes), and the renumbered face-node connectivity.
         """
         keep_vertex, new_indices = np.unique(face_nodes.indices, return_inverse=True)
         new_face_nodes = sps.csc_array(
             (face_nodes.data, new_indices, face_nodes.indptr)
         )
-        return vertices[:, keep_vertex], new_face_nodes
+        return all_vertices[:, keep_vertex], new_face_nodes
 
     def compute_cell_faces(
-        self, nodes: np.ndarray, face_seeds: np.ndarray, face_vector: np.ndarray
+        self, vertices: np.ndarray, face_seeds: np.ndarray, face_vector: np.ndarray
     ) -> sps.csc_array:
         """
         Computes the cell-face connectivity.
@@ -332,8 +334,9 @@ class VoronoiGrid(pg.Grid):
         the cell of its second seed. The ghost seeds have no cell.
 
         Args:
-            nodes (np.ndarray): The node coordinates in the coordinates of the Voronoi
-                diagram, of shape (dim, num_nodes).
+            vertices (np.ndarray): The coordinates of the vertices that are nodes of
+                the grid, in the coordinates of the Voronoi diagram, of shape
+                (dim, num_nodes).
             face_seeds (np.ndarray): The two seeds of each face, of shape
                 (num_faces, 2).
             face_vector (np.ndarray): The vector from the first to the second seed of
@@ -348,7 +351,7 @@ class VoronoiGrid(pg.Grid):
             case 2:
                 # The normal is the tangent rotated clockwise
                 fn_ind = self.face_nodes.indices.reshape((-1, 2))
-                tangent = nodes[:, fn_ind[:, 1]] - nodes[:, fn_ind[:, 0]]
+                tangent = vertices[:, fn_ind[:, 1]] - vertices[:, fn_ind[:, 0]]
                 normal = np.vstack((tangent[1], -tangent[0]))
                 orientation = np.sign(np.einsum("ij,ij->j", normal, face_vector))
             case 3:
@@ -418,8 +421,8 @@ class DualVoronoiGrid(VoronoiGrid):
             pts = sd.rotation_matrix @ (np.hstack((self.seeds, ghost_seeds)) - origin)
             vor = scipy.spatial.Voronoi(pts.T)
 
-            nodes = self.grid_topology(vor)
-            self.nodes = sd.rotation_matrix.T @ nodes + origin
+            vertices = self.grid_topology(vor)
+            self.nodes = sd.rotation_matrix.T @ vertices + origin
 
             # Reflect the seeds of the cells that cross a boundary plane
             crossing_cells = self.find_crossing_cells(plane_normals, plane_offsets, tol)
