@@ -276,12 +276,12 @@ class VoronoiGrid(pg.Grid):
         num_face_nodes = np.array([fv.size for fv in face_vertices])
         faces = np.repeat(np.arange(num_face_nodes.size), num_face_nodes)
         start_node = np.hstack((0, np.cumsum(num_face_nodes)[:-1]))
-        vertices = np.hstack(face_vertices)
+        vertex_ind = np.hstack(face_vertices)
 
         # Compute the vectors from the centers to the vertices. These lie in the
         # planes of the polygons, since the Voronoi faces are planar.
         unit_normals = face_normals / np.linalg.norm(face_normals, axis=0)
-        pts = vertices[:, vertices]
+        pts = vertices[:, vertex_ind]
         face_centers = np.add.reduceat(pts, start_node, axis=1) / num_face_nodes
         rel_pts = pts - face_centers[:, faces]
 
@@ -299,7 +299,7 @@ class VoronoiGrid(pg.Grid):
         )
 
         # Sort the vertices of each polygon by their angle in its basis
-        return vertices[np.lexsort((angles, faces))]
+        return vertex_ind[np.lexsort((angles, faces))]
 
     def remove_unused_vertices(
         self, all_vertices: np.ndarray, face_nodes: sps.csc_array
