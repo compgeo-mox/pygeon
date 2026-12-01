@@ -160,7 +160,7 @@ class VRT0(pg.VDiscretization, pg.RT0):
         R = sd.rotation_matrix
         trace = np.einsum("ij,jkc,ik->c", R, inv_K.values, R) / sd.dim
 
-        cell_weights = weight * trace * sd.cell_diameters() ** (sd.dim - 2)
+        cell_weights = weight * trace * sd.cell_diameters() ** (2 - sd.dim)
 
         M = super().assemble_mass_matrix(sd, data)
         M += self.assemble_stabilization(sd, cell_weights=cell_weights)
