@@ -138,14 +138,15 @@ def unit_grid(
         # Rounded, since 1 / mesh_size may fall just below an integer, e.g. for 1 / 93
         num = np.full(dim, round(1 / mesh_size))
         sd: pp.Grid
-        if dim == 0:
-            sd = pp.PointGrid(np.array([[0.0], [0.0], [0.0]]))
-        elif dim == 1:
-            sd = pp.CartGrid(num, np.ones(1))
-        elif dim == 2:
-            sd = pp.StructuredTriangleGrid(num, np.ones(dim))
-        else:
-            sd = pp.StructuredTetrahedralGrid(num, np.ones(dim))
+        match dim:
+            case 0:
+                sd = pp.PointGrid(np.array([[0.0], [0.0], [0.0]]))
+            case 1:
+                sd = pp.CartGrid(num, np.ones(1))
+            case 2:
+                sd = pp.StructuredTriangleGrid(num, np.ones(dim))
+            case _:
+                sd = pp.StructuredTetrahedralGrid(num, np.ones(dim))
 
         if as_mdg:
             return pg.as_mdg(sd)
