@@ -146,6 +146,26 @@ def test_dual_covers_domain(unit_sd):
     assert np.all(dual_sd.nodes[:dim] < 1 + 1e-12)
 
 
+def test_dual_faces_orthogonal(fine_sd_3d):
+    dual_sd = pg.DualVoronoiGrid(fine_sd_3d)
+    dual_sd.compute_geometry()
+
+    # For an internal face, the signed sum over its two cells is the vector between
+    # their seeds
+    internal = ~dual_sd.tags["domain_boundary_faces"]
+    seed_diff = (dual_sd.seeds @ dual_sd.cell_faces.T)[:, internal]
+    unit_normals = dual_sd.face_normals[:, internal] / dual_sd.face_areas[internal]
+
+    # The face is orthogonal to the segment between its seeds, as TPFA requires
+    cross = np.cross(unit_normals, seed_diff, axis=0)
+    assert np.allclose(cross, 0)
+
+
+def test_dual_not_convex(concave_quad):
+    with pytest.raises(ValueError):
+        pg.DualVoronoiGrid(concave_quad)
+
+
 def test_dual_correction_loop(fine_sd_3d):
     # This grid needs a second Voronoi diagram to bound all cells
     with pytest.raises(RuntimeError):
