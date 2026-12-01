@@ -43,7 +43,8 @@ Run them locally before pushing: do not use the CI as the test runner. Line leng
 - Tests that combine several source files go in `tests/patch_tests`.
 - A test compares the result with an exact value or with an independently computed
   one. The test of a fix fails without the fix.
-- Every assert has a message with the values that make it fail.
+- Every assert has a message with the values that make it fail, unless the check is
+  clear from the code.
 
 ## Code
 
@@ -52,12 +53,15 @@ Run them locally before pushing: do not use the CI as the test runner. Line leng
   and open an issue for each one that is not fixed.
 - Type hints on all function signatures, for the parameters and the return types.
 - Docstrings on public functions in Google style (`Args:`, `Returns:`, `Raises:`).
+  Class docstrings do not list the attributes.
 - Imports at the top of the module, unless an import breaks a circular dependency.
 - Raise an exception with a message for invalid input, e.g. `ValueError` or
   `NotImplementedError`. Use `assert` only for internal invariants.
 - Do not loop in Python over the cells, faces, nodes or dofs of a grid: vectorize with
   NumPy and SciPy.
-- Sparse matrices as `sps.csc_array`/`sps.csr_array`, not `*_matrix`.
+- Sparse matrices as `sps.csc_array`/`sps.csr_array`, not `*_matrix`. The indices of
+  their entries come from `sps.find(A)`, not `A.nonzero()`.
+- Checks on the dimension use `match sd.dim:` with a `case _:` fallback, not `if`/`else`.
 - The topological maps of a grid (`cell_faces`, `face_ridges`, `ridge_peaks`,
   `edge_nodes`) are sorted in `compute_geometry`: the order of their indices may define
   the order of local entities and dofs. `face_nodes` is not sorted, since its order
