@@ -369,10 +369,6 @@ def test_mass_matrices_are_invariant_under_rotation(discr_class, method, unit_sd
     discr = discr_class("test")
 
     K = np.array([[3.0, 1.0, 0.5], [1.0, 2.0, 0.3], [0.5, 0.3, 1.0]])
-    if discr_class is pg.VRT0:
-        # The stabilization of the MVEM of PorePy scales with the infinity norm of
-        # K^{-1}, which is not invariant under rotation
-        K = 2 * np.eye(3)
 
     matrices = []
     for sd, K_sd in ((unit_sd, K), (rotated_sd, Q @ K @ Q.T)):
