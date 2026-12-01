@@ -17,9 +17,9 @@ them: the patch tests check the exactness of the discretizations where it is
 expected, the tutorials run the notebooks.
 
 The check goes both ways: every source file must have its tests, and every test file
-must mirror a source file. The files that do not follow the rule yet are listed below
-as exceptions. The lists can only shrink: when a file starts following the rule, the
-check fails until it is removed from its list, so that no exception is left behind.
+must mirror a source file. The source files without tests yet are listed below as
+exceptions. The list can only shrink: when a file gets its tests, the check fails
+until it is removed from the list, so that no exception is left behind.
 """
 
 from pathlib import Path
@@ -43,9 +43,6 @@ SRC_WITHOUT_TESTS = {
     "utils/set_membership.py",
     "utils/sort_points.py",
 }
-
-# Exceptions: the test files that mirror no source file, relative to tests/pygeon
-TESTS_WITHOUT_SRC: set[str] = set()
 
 
 def mirrored_source(test_file: Path) -> str | None:
@@ -119,13 +116,6 @@ def test_tests_have_sources():
         if mirrored_source(f) is None
     }
 
-    # They must be exactly the exceptions: a new test file that mirrors no source file
-    # makes the check fail, and so does an exception that now mirrors one, e.g. after a
-    # rename, which must be removed from the list
-    new_unmirrored = sorted(unmirrored - TESTS_WITHOUT_SRC)
-    old_exceptions = sorted(TESTS_WITHOUT_SRC - unmirrored)
-    assert unmirrored == TESTS_WITHOUT_SRC, (
-        f"Test files that mirror no source file: {new_unmirrored}. "
-        "Exceptions that now mirror a source file, to remove from TESTS_WITHOUT_SRC: "
-        f"{old_exceptions}"
+    assert not unmirrored, (
+        f"Test files that mirror no source file: {sorted(unmirrored)}"
     )
