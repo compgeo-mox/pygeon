@@ -160,17 +160,6 @@ def test_dual_correction_loop(fine_sd_3d):
     assert np.all(dual_sd.nodes < 1 + 1e-12)
 
 
-def test_dual_move_cell_centers_to_seeds(unit_sd_2d):
-    dual_sd = pg.DualVoronoiGrid(unit_sd_2d)
-    dual_sd.compute_geometry()
-
-    # compute_geometry puts the cell centers at the centroids, not at the seeds
-    assert not np.allclose(dual_sd.cell_centers, dual_sd.seeds)
-
-    dual_sd.move_cell_centers_to_seeds()
-    assert np.allclose(dual_sd.cell_centers, dual_sd.seeds)
-
-
 def test_dual_tilted_shifted(tilted_sd):
     if tilted_sd.dim != 2:
         pytest.skip("The check on the plane of the grid is for 2D grids")

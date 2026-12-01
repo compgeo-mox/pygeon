@@ -156,12 +156,6 @@ class VoronoiGrid(pg.Grid):
 
         return np.random.rand(2, num_pts)
 
-    def move_cell_centers_to_seeds(self) -> None:
-        """
-        Sets the cell centers to the seeds. Call this after compute_geometry.
-        """
-        self.cell_centers = self.seeds
-
     def grid_topology(self, vor: scipy.spatial.Voronoi) -> np.ndarray:
         """
         Computes the grid topology from a Voronoi diagram in 2D or 3D.
