@@ -95,7 +95,7 @@ class Grid(pp.Grid):
                 self._compute_ridges_3d()
             case 2:
                 self._compute_ridges_2d()
-            case _:  # The grid is of dimension 0 or 1.
+            case _:  # 0 or 1, the dimension is checked in the constructor of pp.Grid
                 self._compute_ridges_01d()
 
         self.tag_ridges()

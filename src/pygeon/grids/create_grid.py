@@ -133,20 +133,25 @@ def unit_grid(
     Returns:
         pg.Grid | pg.MixedDimensionalGrid: The mixed-dimensional grid, or its grid of
         the highest dimension if as_mdg is False.
+
+    Raises:
+        ValueError: If the dimension is not 0, 1, 2 or 3.
     """
     if dim <= 1 or kwargs.get("structured", False):
         # Rounded, since 1 / mesh_size may fall just below an integer, e.g. for 1 / 93
-        num = np.full(dim, round(1 / mesh_size))
+        num = round(1 / mesh_size)
         sd: pp.Grid
         match dim:
             case 0:
                 sd = pp.PointGrid(np.array([[0.0], [0.0], [0.0]]))
             case 1:
-                sd = pp.CartGrid(num, np.ones(1))
+                sd = pp.CartGrid(np.full(1, num), np.ones(1))
             case 2:
-                sd = pp.StructuredTriangleGrid(num, np.ones(dim))
+                sd = pp.StructuredTriangleGrid(np.full(2, num), np.ones(2))
+            case 3:
+                sd = pp.StructuredTetrahedralGrid(np.full(3, num), np.ones(3))
             case _:
-                sd = pp.StructuredTetrahedralGrid(num, np.ones(dim))
+                raise ValueError(f"The dimension must be 0, 1, 2 or 3, not {dim}.")
 
         if as_mdg:
             return pg.as_mdg(sd)
@@ -154,8 +159,13 @@ def unit_grid(
             return pg.convert_from_pp(sd)
 
     bbox = {"xmin": 0.0, "xmax": 1.0, "ymin": 0.0, "ymax": 1.0}
-    if dim == 3:
-        bbox.update({"zmin": 0.0, "zmax": 1.0})
+    match dim:
+        case 2:
+            pass
+        case 3:
+            bbox.update({"zmin": 0.0, "zmax": 1.0})
+        case _:
+            raise ValueError(f"The dimension must be 0, 1, 2 or 3, not {dim}.")
 
     domain = pp.Domain(bounding_box=bbox)
     return grid_from_domain(domain, mesh_size, as_mdg, **kwargs)
