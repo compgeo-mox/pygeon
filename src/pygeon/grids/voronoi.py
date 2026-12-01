@@ -389,20 +389,22 @@ class DualVoronoiGrid(VoronoiGrid):
         the boundary faces. Initially, for each boundary face, the node of its cell
         that is opposite the face is reflected, if it is a seed. Then, as long as a
         cell crosses a boundary plane, its seed is reflected across that plane and the
-        Voronoi diagram is recomputed. If sd is a convex polytope, the cells therefore
-        cover sd exactly.
+        Voronoi diagram is recomputed. sd must be a convex polytope, and the cells
+        therefore cover sd exactly.
 
         The Voronoi diagram is computed in the plane of sd, using its rotation matrix,
         so sd may be embedded in a higher-dimensional space.
 
         Args:
-            sd (pg.Grid): The simplicial grid, in 2D or 3D, with its geometry
-                computed.
-            **kwargs: Additional keyword arguments: "tol" for detecting cells that
-                cross a boundary plane, "max_iter" for the maximum number of times
-                the Voronoi diagram is computed (default 10), and "name" of the grid.
+            sd (pg.Grid): The simplicial grid of a convex polytope, in 2D or 3D, with
+                its geometry computed.
+            **kwargs: Additional keyword arguments: "tol" for detecting nodes of sd and
+                cells that cross a boundary plane, "max_iter" for the maximum number of
+                times the Voronoi diagram is computed (default 10), and "name" of the
+                grid.
 
         Raises:
+            ValueError: If sd is not a convex polytope.
             RuntimeError: If some cells still cross a boundary plane after max_iter
                 Voronoi diagrams.
         """
@@ -414,6 +416,10 @@ class DualVoronoiGrid(VoronoiGrid):
         max_iter = kwargs.get("max_iter", 10)
 
         plane_normals, plane_offsets, face_plane = self.compute_boundary_planes(sd)
+
+        if np.any(plane_normals.T @ sd.nodes > plane_offsets[:, None] + tol):
+            raise ValueError("sd must be a convex polytope")
+
         reflect_array = self.compute_plane_seed_array(sd, face_plane)
 
         # A point in the plane of sd, so that rotating relative to it keeps the offset
@@ -439,7 +445,7 @@ class DualVoronoiGrid(VoronoiGrid):
         else:
             raise RuntimeError(
                 f"Some cells still cross a boundary plane after {max_iter} Voronoi "
-                "diagrams. Is sd a convex polytope?"
+                "diagrams."
             )
 
         name = kwargs.get("name", "DualVoronoiGrid")
