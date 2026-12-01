@@ -273,11 +273,11 @@ def field(discr_class: type) -> sp.Expr | sp.Matrix:
     match discr_class.tensor_order, discr_class:
         case pg.SCALAR, _:
             return (1 + x[0] + 2 * x[1] + x[2]) ** discr_class.poly_order
-        case pg.VECTOR, pg.RT0:
+        case pg.VECTOR, pg.RT0 | pg.VRT0:
             return a + 1.5 * x
         case pg.VECTOR, _:
             return a + A * x
-        case pg.MATRIX, pg.VecRT0:
+        case pg.MATRIX, pg.VecRT0 | pg.VecVRT0:
             return a * sp.ones(1, 3) + c * x.T
         case pg.MATRIX, _ if "Sym" in discr_class.__name__:
             return (A + A.T) * (1 + w)
@@ -313,6 +313,8 @@ def field(discr_class: type) -> sp.Expr | sp.Matrix:
         pg.VecBDM1,
         pg.VecRT1,
         pg.VLagrange1,
+        pg.VRT0,
+        pg.VecVRT0,
     ],
 )
 @pytest.mark.parametrize("tilted", [False, True])
