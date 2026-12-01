@@ -71,6 +71,7 @@ Run them locally before pushing: do not use the CI as the test runner. Line leng
 ## Commits and PRs
 
 - One logical change per commit, with its tests and docs.
-- No `Co-Authored-By` or other attribution lines.
+- Disclose the use of AI tools in the pull request description, not in the commits: no
+  `Co-authored-by` or other attribution lines.
 - Do not state from memory what a paper contains: read it first, and check references
   on Crossref.
