@@ -71,4 +71,4 @@ class VecVRT0(pg.VecDiscretization):
         Returns:
             Type[pg.Discretization]: The range discretization class.
         """
-        return pg.VecPwConstants
+        return pg.VecPwMConstants
