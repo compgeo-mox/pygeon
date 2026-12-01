@@ -61,7 +61,7 @@ class MortarGrid(pp.MortarGrid):
             case 1:
                 R = sd_up.rotation_matrix
                 rot = R.T @ np.array([[0.0, -1.0], [1.0, 0.0]]) @ R
-            case _:  # self.dim == 2
+            case 2:
                 R = sd_down.rotation_matrix
                 normal_to_sd_down = np.cross(R[0], R[1])
 
@@ -90,7 +90,7 @@ class MortarGrid(pp.MortarGrid):
             match self.dim:
                 case 1:
                     ridge_xyz = sd_up.nodes[:, ridges_up]
-                case _:  # self.dim == 2
+                case 2:
                     ridge_xyz = sd_up.nodes @ abs(sd_up.ridge_peaks[:, ridges_up]) / 2
 
             ridges_up = ridges_up[match_coordinates(face_xyz, ridge_xyz)]
@@ -132,7 +132,7 @@ class MortarGrid(pp.MortarGrid):
                     # lower-dimensional face
                     orientations_fr = np.dot(rot @ normal_up, normal_down)
 
-                case _:  # self.dim == 2
+                case 2:
                     # we say that orientations align if the cross product
                     # between the ridge tangent and the mortar normal corresponds
                     # to the normal of the lower-dimensional face

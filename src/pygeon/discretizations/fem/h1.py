@@ -180,8 +180,6 @@ class Lagrange1(Lagrange):
                 return sd.edge_nodes.T.tocsc()
             case 0:
                 return sps.csc_array((0, 0))
-            case _:
-                raise ValueError("Dimension must be 0, 1, 2, or 3.")
 
     def proj_to_PwPolynomials(self, sd: pg.Grid) -> sps.csc_array:
         r"""
@@ -343,8 +341,6 @@ class Lagrange2(Lagrange):
             case 2 | 3:
                 # The degrees of freedom of the range space are integrals over the edges
                 scaling = np.ones(sd.num_edges)
-            case _:
-                raise ValueError("Dimension must be 0, 1, 2, or 3.")
 
         # At the node a of an edge with other node b and midpoint dof m, the derivative
         # along the edge is the mean slope u_end - u_start plus the curvature term

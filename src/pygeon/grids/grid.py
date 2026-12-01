@@ -95,7 +95,7 @@ class Grid(pp.Grid):
                 self._compute_ridges_3d()
             case 2:
                 self._compute_ridges_2d()
-            case _:  # 0 or 1, the dimension is checked in the constructor of pp.Grid
+            case 0 | 1:
                 self._compute_ridges_01d()
 
         self.tag_ridges()
@@ -203,7 +203,7 @@ class Grid(pp.Grid):
         match self.dim:
             case 2:
                 self.tags["tip_ridges"] = fr_bool @ self.tags["tip_faces"]
-            case _:
+            case 0 | 1 | 3:
                 self.tags["tip_ridges"] = np.zeros(self.num_ridges, dtype=bool)
 
         bd_ridges = fr_bool @ self.tags["domain_boundary_faces"]
@@ -261,7 +261,7 @@ class Grid(pp.Grid):
             case 1:
                 # There are no ridges in 1D so we provide a default value of zero.
                 ridges = np.zeros_like(faces)
-            case _:  # dim > 1
+            case 2 | 3:
                 # We expand the (cell, face) pairs to (cell, face, ridge) triplets. For
                 # each face in the pair-ordering, we look up its ridges in sub.
                 sub = self.face_ridges[:, faces]
@@ -378,7 +378,7 @@ class Grid(pp.Grid):
         match self.dim:
             case 0:
                 self.mesh_size = 0.0
-            case _:
+            case 1 | 2 | 3:
                 self.mesh_size = float(np.mean(self.edge_lengths))
 
     def compute_rotation_matrix(self) -> None:

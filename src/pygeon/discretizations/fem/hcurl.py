@@ -102,7 +102,7 @@ class NedelecR0(pg.Discretization):
                 diff = sd.face_ridges.T
             case 2:
                 diff = sd.cell_faces.T
-            case _:
+            case 0 | 1:
                 diff = sps.csc_array((0, self.ndof(sd)))
 
         return diff.tocsc()
