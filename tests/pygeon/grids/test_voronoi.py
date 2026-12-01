@@ -94,7 +94,7 @@ def test_seeds_out_of_bounds():
     vrt = np.zeros((3, 3))
     vrt[:2] = -1
 
-    with pytest.raises(AssertionError):
+    with pytest.raises(ValueError):
         pg.VoronoiGrid(3, vrt)
 
 
