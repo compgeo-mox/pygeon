@@ -388,7 +388,7 @@ class BDM1(HDiv):
         func_vals = func_vals.reshape((-1, b_faces.size), order="F")
 
         face_vals = signs[b_faces] * (local_mass @ func_vals)
-        indices = b_faces + sd.num_faces * np.arange(sd.dim).reshape((-1, 1))
+        indices = b_faces + sd.num_faces * np.arange(sd.dim)[:, None]
 
         vals = np.bincount(indices.ravel(), face_vals.ravel(), self.ndof(sd))
 
@@ -449,8 +449,7 @@ class BDM1(HDiv):
         p1_lookup = pg.PwLinears().get_dof_lookup_array(sd)
 
         # The vector-valued analogue has sd.dim rows
-        shift = p1_lookup.nnz * np.arange(sd.dim).reshape((-1, 1))
-        p1_dofs = p1_lookup[nodes, cells] + shift
+        p1_dofs = p1_lookup[nodes, cells] + p1_lookup.nnz * np.arange(sd.dim)[:, None]
         rows_I = p1_dofs.ravel()
 
         # The components that vanish, e.g. on Cartesian-like grids, are not stored
@@ -622,10 +621,10 @@ class RT1(HDiv):
         # at the center are the cell-based ones, given by
         # phi_k = sum_i lambda_k lambda_i tau_ki
         for ind in np.arange(sd.dim):
-            node_k = sd.nodes[:, nodes_loc[ind]].reshape((-1, 1))
-            basis[:, ind] = np.sum(sd.nodes[:, nodes_loc] - node_k, axis=1) / (
-                (sd.dim + 1) ** 2
-            )
+            basis[:, ind] = np.sum(
+                sd.nodes[:, nodes_loc] - sd.nodes[:, nodes_loc[ind]][:, None],
+                axis=1,
+            ) / ((sd.dim + 1) ** 2)
 
         return basis / (sd.dim * volume)
 
@@ -682,14 +681,14 @@ class RT1(HDiv):
         # (x_c - x_i) / ((dim + 1) dim volume), for the first dim nodes:
         # basis[j, c, i] is its component j in the cell c
         scaling = (sd.dim + 1) * sd.dim * sd.cell_volumes
-        basis = (centroids - nodes[:, :, : sd.dim]) / scaling.reshape((-1, 1))
+        basis = (centroids - nodes[:, :, : sd.dim]) / scaling[:, None]
 
         # In each cell, the coefficients c_i such that sum_i c_i phi_i = f at the
         # center: a stack of (dim x dim) systems with the components as rows and the
         # basis functions as columns
         matrices = basis.transpose(1, 0, 2)
-        rhs = func_at_centers.T.reshape((sd.num_cells, sd.dim, 1))
-        coeffs = np.linalg.solve(matrices, rhs).reshape((sd.num_cells, sd.dim))
+        rhs = func_at_centers.T[:, :, None]
+        coeffs = np.linalg.solve(matrices, rhs)[:, :, 0]
 
         # The dofs are ordered as (local, cell)
         interp_cells = coeffs.T.ravel()
