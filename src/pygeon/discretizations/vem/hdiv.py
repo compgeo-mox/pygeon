@@ -1,38 +1,140 @@
 """Module for the virtual element discretizations of the H(div) space."""
 
+from typing import Type
+
 import numpy as np
-import porepy as pp
 import scipy.sparse as sps
 
 import pygeon as pg
 
 
-class VRT0(pg.RT0):
+class VRT0(pg.VDiscretization, pg.RT0):
     """
     VRT0 class for virtual lowest order Raviart-Thomas discretization.
 
     Each degree of freedom is the integral over a mesh face.
     """
 
-    poly_order = 1
+    poly_order = 0
     """Polynomial degree of the basis functions"""
 
     tensor_order = pg.VECTOR
     """Vector-valued discretization"""
 
-    def __init__(self, keyword: str = pg.UNITARY_DATA) -> None:
-        """
-        Initialize the VRT0 class, based on the mixed virtual element method (MVEM)
-        of PorePy.
+    def proj_to_PwPolynomials(self, sd: pg.Grid) -> sps.csc_array:
+        r"""
+        Constructs the projection matrix from :class:`pg.VRT0` to the
+        :class:`pg.VecPwMConstants` space. On each cell :math:`K`, the projection
+        :math:`\Pi q` is the piecewise constant vector field that satisfies
+
+        .. math::
+
+            (\Pi q, \nabla m)_K = (q, \nabla m)_K
+
+        for all linear monomials :math:`m`. The right-hand side is computable from
+        the normal fluxes, since :math:`(q, \nabla m)_K = (q \cdot n, m)_{\partial K}`.
 
         Args:
-            keyword (str): The keyword for the discretization.
-                Defaults to pg.UNITARY_DATA.
+            sd (pg.Grid): The grid.
+
+        Returns:
+            sps.csc_array: A sparse array in CSC format representing the projection from
+                VRT0 to VecPwMConstants.
         """
-        pg.RT0.__init__(self, keyword)
-        # Set the reference configuration from PorePy from which we take some
-        # functionalities
-        self.ref_discr = pp.MVEM
+        # Precomputations
+        diams = sd.cell_diameters()
+        faces, cells, orient = sps.find(sd.cell_faces)
+        p1 = pg.PwMLinears(self.keyword)
+
+        # The left-hand side is given by the stiffness matrix of MonP1 after removing
+        # the rows and columns corresponding to the constants.
+        stiff_p1 = p1.assemble_broken_grad_grad_matrix(sd)
+        lhs = stiff_p1.tocsr()[sd.num_cells :].tocsc()[:, sd.num_cells :]
+
+        # For the right-hand side, we need to compute
+        # (q, \nabla m)_K = (q \cdot n, m)_{\partial K} = (q \cdot n) m(x_F)
+        # so we evaluate the monomials at the face centers.
+        monomials_at_fc = (
+            sd.rotation_matrix
+            @ (sd.face_centers[:, faces] - sd.cell_centers[:, cells])
+            / diams[cells]
+        )
+
+        # Each cell-face pair appears dim times: first for all x-components, then y-
+        # etc.
+        rows_I = (cells + sd.num_cells * np.arange(sd.dim)[:, None]).ravel()
+        cols_J = np.tile(faces, sd.dim)
+        data_IJ = (monomials_at_fc * orient).ravel()
+
+        rhs = sps.csc_array((data_IJ, (rows_I, cols_J)))
+
+        # Ready to solve.
+        proj = pg.block_diag_solver(lhs, rhs)
+
+        # The projection is now in terms of (grad m_i) with m_i a scaled monomial. To
+        # put it into the basis of the VecPwMConstants, we need to multiply by the
+        # volume.
+        proj.data *= (sd.cell_volumes / diams)[proj.indices % sd.num_cells]
+
+        return proj
+
+    def assemble_dofs_of_monomials(self, sd: pg.Grid) -> sps.csc_array:
+        """
+        Returns the matrix :math:`D` whose rows are the degrees of freedom applied to
+        the local monomial basis functions.
+
+        Args:
+            sd (pg.Grid): The grid.
+
+        Returns:
+            sps.csc_array: The matrix D, with a row for each cell-face pair and a
+            column for each monomial.
+        """
+
+        # We need to evaluate the VecPwMConstants on the faces. We therefore generate a
+        # matrix that has a row for each connected cell-face pair.
+        faces, cells, _ = sps.find(sd.cell_faces)
+
+        # Evaluate the monomials and insert the constants.
+        vals = sd.rotation_matrix @ (sd.face_normals[:, faces] / sd.cell_volumes[cells])
+
+        # Assemble
+        D = sps.hstack(
+            [sps.csc_array((row, (np.arange(cells.size), cells))) for row in vals]
+        )
+
+        return D
+
+    def assemble_stabilization(
+        self, sd: pg.Grid, cell_weights: np.ndarray
+    ) -> sps.csc_array:
+        """
+        Returns the stabilization term :math:`S` that measures the discrepancy between
+        the basis function and its projection onto the monomials. This is computed by
+        evaluating the original degrees of freedom for the monomial projections.
+
+        Args:
+            sd (pg.Grid): The grid.
+            cell_weights (np.ndarray): The scaling of the stabilization on each cell.
+
+        Returns:
+            sps.csc_array: The stabilization matrix S.
+        """
+
+        D = self.assemble_dofs_of_monomials(sd)
+        proj = self.proj_to_PwPolynomials(sd)
+
+        Pi = D @ proj
+
+        faces, cells, _ = sps.find(sd.cell_faces)
+
+        # The identity tensor maps the value from the face to the relevant cell-face
+        # pairs. These can be compared with the output from Pi.
+        Id = sps.csc_array((np.ones_like(faces), (np.arange(faces.size), faces)))
+
+        S = (Id - Pi).T @ sps.diags_array(cell_weights[cells]) @ (Id - Pi)
+
+        return S.tocsc()
 
     def assemble_mass_matrix(
         self, sd: pg.Grid, data: dict | None = None
@@ -49,37 +151,52 @@ class VRT0(pg.RT0):
         Returns:
             sps.csc_array: The mass matrix.
         """
-        perm = pg.get_cell_data(
+        # The stabilization is scaled with the mean eigenvalue of the tensor on the
+        # tangent space of the grid, times the weight
+        inv_K = pg.get_cell_data(
             sd, data, self.keyword, pg.SECOND_ORDER_TENSOR, pg.MATRIX
         )
-        data = data if data is not None else {}
-        data = pp.initialize_data(data, self.keyword, {pg.SECOND_ORDER_TENSOR: perm})
+        weight = pg.get_cell_data(sd, data, self.keyword, pg.WEIGHT)
+        R = sd.rotation_matrix
+        trace = np.einsum("ij,jkc,ik->c", R, inv_K.values, R) / sd.dim
 
-        # perform the mvem discretization
-        discr = self.ref_discr(self.keyword)
-        discr.discretize(sd, data)
+        cell_weights = weight * trace * sd.cell_diameters() ** (2 - sd.dim)
 
-        M = data[pp.DISCRETIZATION_MATRICES][discr.keyword][discr.mass_matrix_key]
-        return M.tocsc()
+        M = super().assemble_mass_matrix(sd, data)
+        M += self.assemble_stabilization(sd, cell_weights=cell_weights)
 
-    def eval_at_cell_centers(self, sd: pg.Grid) -> sps.csc_array:
+        return M
+
+    def assemble_lumped_matrix(
+        self, sd: pg.Grid, data: dict | None = None
+    ) -> sps.csc_array:
         """
-        Assembles the matrix for evaluating the discretization at the cell centers.
+        Assembles the lumped mass matrix using the TPFA-type lumping of
+        :meth:`pg.RT0.assemble_lumped_matrix`. This only relies on the cell centers,
+        face centers, and face areas, and is therefore valid on polytopal grids.
 
         Args:
             sd (pg.Grid): The grid.
+            data (dict | None): Optional dictionary with physical parameters for
+                scaling.
 
         Returns:
-            sps.csc_array: The evaluation matrix.
+            sps.csc_array: The lumped mass matrix.
         """
-        perm = pg.get_cell_data(sd, {}, self.keyword, pg.SECOND_ORDER_TENSOR, pg.MATRIX)
-        data = pp.initialize_data({}, self.keyword, {pg.SECOND_ORDER_TENSOR: perm})
+        return pg.RT0.assemble_lumped_matrix(self, sd, data)
 
-        discr = self.ref_discr(self.keyword)
-        discr.discretize(sd, data)
+    def get_range_discr_class(self, _dim: int) -> Type[pg.Discretization]:
+        """
+        Returns the range discretization class of the divergence, the piecewise
+        constants.
 
-        P = data[pp.DISCRETIZATION_MATRICES][discr.keyword][discr.vector_proj_key]
-        return P.tocsc()
+        Args:
+            dim (int): The dimension of the range space.
+
+        Returns:
+            Type[pg.Discretization]: The range discretization class.
+        """
+        return pg.PwMConstants
 
 
 class VBDM1(pg.BDM1):
