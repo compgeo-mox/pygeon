@@ -1,6 +1,6 @@
 """Module for poincare operators."""
 
-from typing import Callable, List, Tuple, cast
+from typing import Callable, cast
 
 import networkx as nx
 import numpy as np
@@ -320,7 +320,7 @@ class Poincare:
             closed-surface faces.
         """
         incidence = incidence.astype(bool)
-        for _ in np.arange(incidence.shape[0]):
+        for _ in range(incidence.shape[0]):
             n_edges_of_node = incidence.sum(axis=0)
             incidence *= n_edges_of_node > 1
 
@@ -398,7 +398,7 @@ class Poincare:
         cycle_basis = sps.lil_array(
             (self.mdg.num_subdomain_ridges(), len(node_cycles)), dtype=int
         )
-        ridge_inds = np.nonzero(bdry_ridges)[0]
+        ridge_inds = np.flatnonzero(bdry_ridges)
 
         for ind, cycle in enumerate(node_cycles):
             edge_cycle = self.compute_edge_cycle(cycle, face_nodes)
@@ -423,7 +423,7 @@ class Poincare:
 
     def compute_bdry_node_cycles(
         self, div: sps.csc_array, curl: sps.csc_array
-    ) -> List[np.ndarray]:
+    ) -> list[np.ndarray]:
         """
         Finds independent cycles in the boundary graph expressed by node indices.
 
@@ -525,7 +525,7 @@ class Poincare:
 
         # Fill the even entries with grid nodes
         extended_cycle = np.append(node_cycle, node_cycle[0])
-        nodes = np.where(bdry_nodes)[0]
+        nodes = np.flatnonzero(bdry_nodes)
         U[:, ::2] = self.top_sd.nodes[:, nodes[extended_cycle]]
 
         # Find an adjacent 3D cell for each boundary ridge and fill the odd entries with
@@ -602,7 +602,9 @@ class Poincare:
 
         return P
 
-    def compute_linking_number(self, U: np.ndarray, P: np.ndarray, n_points=5) -> float:
+    def compute_linking_number(
+        self, U: np.ndarray, P: np.ndarray, n_points: int = 5
+    ) -> float:
         r"""
         Computes the linking number of two closed polygons U and P.
 
@@ -687,7 +689,7 @@ class Poincare:
         return self.compute_linking_number(U, P, n_points=2 * n_points)
 
     def find_relevant_cycles(
-        self, U_list: List[np.ndarray], P_list: List[np.ndarray]
+        self, U_list: list[np.ndarray], P_list: list[np.ndarray]
     ) -> np.ndarray:
         """
         Selects the independent linear combinations of ridge cycles.
@@ -697,8 +699,8 @@ class Poincare:
         combinations.
 
         Args:
-            U_list (List[np.ndarray]): The submerged polygons.
-            P_list (List[np.ndarray]): The shifted polygons.
+            U_list (list[np.ndarray]): The submerged polygons.
+            P_list (list[np.ndarray]): The shifted polygons.
 
         Returns:
             np.ndarray: Integer coefficient matrix whose columns span the null space of
@@ -873,7 +875,7 @@ class Poincare:
         self,
         k: int,
         f: np.ndarray,
-    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """
         Use the Poincaré operators to decompose :math:`f = pd(f) + dp(f) + q(f)`.
 
@@ -895,7 +897,7 @@ class Poincare:
         self,
         k: int,
         f: np.ndarray,
-    ) -> Tuple[np.ndarray, np.ndarray]:
+    ) -> tuple[np.ndarray, np.ndarray]:
         """
         Decomposes a form into the pd and dp parts without the cohomology component.
 
