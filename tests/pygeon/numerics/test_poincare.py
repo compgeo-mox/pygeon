@@ -119,3 +119,20 @@ def test_linking_number_failure():
 
     with pytest.raises(RuntimeError):
         poin.compute_linking_number(U, P, 2)
+
+
+@pytest.mark.parametrize(
+    "G",
+    [
+        np.array([[1, 1, 1], [0, 0, 0], [0, 0, 0]]),
+        np.array([[2, 3], [0, 0]]),
+        np.array([[0, -1, -1, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, -1, 0]]),
+    ],
+)
+def test_integer_null_space(unit_sd_1d, G):
+    poin = pg.Poincare(pg.as_mdg(unit_sd_1d))
+    coeffs = poin.integer_null_space(G)
+
+    assert coeffs.dtype == int
+    assert np.all(G @ coeffs == 0)
+    assert np.all(np.gcd.reduce(coeffs, axis=0) == 1)
