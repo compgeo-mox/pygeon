@@ -164,7 +164,8 @@ class RT0(HDiv):
         )
 
         h_perp = np.zeros(sd.num_faces)
-        for face, cell in zip(*sd.cell_faces.nonzero()):
+        faces, cells, _ = sps.find(sd.cell_faces)
+        for face, cell in zip(faces, cells):
             dist = sd.face_centers[:, face] - sd.cell_centers[:, cell]
             h_perp_loc = dist.T @ inv_K.values[:, :, cell] @ dist
             norm_dist = np.linalg.norm(dist)
