@@ -79,6 +79,7 @@ from pygeon.discretizations.vem.h1 import VLagrange1
 from pygeon.discretizations.vem.vec_l2 import VecPwMConstants, VecPwMLinears
 from pygeon.discretizations.vem.vec_hdiv import VecVRT0
 from pygeon.discretizations.vem.vec_h1 import VecVLagrange1
+from pygeon.discretizations.vem.mat_l2 import MatPwMConstants
 
 from pygeon.discretizations.poly_projection import (
     get_PwPolynomials,
