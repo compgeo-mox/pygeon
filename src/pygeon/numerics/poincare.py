@@ -108,28 +108,44 @@ class Poincare:
 
         return flagged_edges
 
-    def find_tree_edges(self, grad: sps.csc_array, tree: sps.csr_array) -> np.ndarray:
+    def find_tree_edges(
+        self, incidence: sps.csc_array, tree: sps.csr_array
+    ) -> np.ndarray:
         """
-        Finds the edges of the grid that connect the node pairs of a tree.
+        Finds the mesh entities that connect the vertex pairs of a tree.
 
         Args:
-            grad (sps.csc_array): The gradient, i.e. the edge-node incidence matrix.
-            tree (sps.csr_array): The tree, as a graph on the nodes.
+            incidence (sps.csc_array): The incidence matrix between the mesh entities
+                (rows) and the vertices of the tree (columns), e.g. the gradient.
+            tree (sps.csr_array): The tree, as a graph on the vertices.
 
         Returns:
-            np.ndarray: Indices of the edges in the tree.
+            np.ndarray: Indices of the mesh entities in the tree.
         """
         c_start, c_end, _ = sps.find(tree)
 
         rows = np.hstack((c_start, c_end))
         cols = np.hstack([np.arange(c_start.size)] * 2)
         vals = np.ones_like(rows)
-        shape = (grad.shape[1], tree.nnz)
-        edge_finder = abs(grad) @ sps.csc_array((vals, (rows, cols)), shape=shape)
+        shape = (incidence.shape[1], tree.nnz)
+        finder = abs(incidence) @ sps.csc_array((vals, (rows, cols)), shape=shape)
 
-        edge, _, nr_common_nodes = sps.find(edge_finder)
+        # An entity connects a vertex pair if it is incident to both vertices
+        entity, _, nr_common_vertices = sps.find(finder)
 
-        return edge[nr_common_nodes == 2]
+        return entity[nr_common_vertices == 2]
+
+    def concatenate_tags(self, tag: str) -> np.ndarray:
+        """
+        Concatenates a tag over all subdomains of the mixed-dimensional grid.
+
+        Args:
+            tag (str): The name of the tag, e.g. "domain_boundary_faces".
+
+        Returns:
+            np.ndarray: The concatenated tag.
+        """
+        return np.concatenate([sd.tags[tag] for sd in self.mdg.subdomains()])
 
     def find_central_node(self) -> int:
         """
@@ -162,9 +178,7 @@ class Poincare:
         These are essential boundary conditions and therefore do not appear in the bar
         or zero spaces.
         """
-        tip_ridges = np.concatenate(
-            [sd.tags["tip_ridges"] for sd in self.mdg.subdomains()]
-        )
+        tip_ridges = self.concatenate_tags("tip_ridges")
         self.bar_spaces[self.dim - 2][tip_ridges] = False
         tips_in_zer = np.count_nonzero(self.zer_spaces[self.dim - 2][tip_ridges])
         assert tips_in_zer == 0, (
@@ -172,9 +186,7 @@ class Poincare:
             f"they are essential boundary conditions."
         )
 
-        tip_faces = np.concatenate(
-            [sd.tags["tip_faces"] for sd in self.mdg.subdomains()]
-        )
+        tip_faces = self.concatenate_tags("tip_faces")
         tips_in_bar = np.count_nonzero(self.bar_spaces[self.dim - 1][tip_faces])
         assert tips_in_bar == 0, (
             f"{tips_in_bar} tip faces of the fractures are in the bar space, while "
@@ -198,7 +210,7 @@ class Poincare:
             self.compute_ridge_cohomology()
             self.recompute_edge_subspaces()
 
-        # With these spaces defined, we can
+        # With these spaces defined, we can define the nodal cohomology space
         self.compute_node_cohomology()
 
         dim_diff = self.get_subspace_dim_differences()
@@ -254,12 +266,8 @@ class Poincare:
         # We need to identify the surfaces that surround each hole. For that, we need to
         # add the holes as cells in an extended div matrix. We first find the number of
         # closed boundaries by using the face-ridge connectivity on the boundary.
-        bdry_faces = np.concatenate(
-            [sd.tags["domain_boundary_faces"] for sd in self.mdg.subdomains()]
-        )
-        bdry_ridges = np.concatenate(
-            [sd.tags["domain_boundary_ridges"] for sd in self.mdg.subdomains()]
-        )
+        bdry_faces = self.concatenate_tags("domain_boundary_faces")
+        bdry_ridges = self.concatenate_tags("domain_boundary_ridges")
         div_bdry = pg.restrict_csc_array(pg.curl(self.mdg), bdry_faces, bdry_ridges)
         incidence = div_bdry @ div_bdry.T
         n_components, ids = sps.csgraph.connected_components(incidence)
@@ -370,15 +378,9 @@ class Poincare:
         zero-space dimension. The method builds boundary node cycles and converts them
         to ridge-based homology representatives.
         """
-        bdry_faces = np.concatenate(
-            [sd.tags["domain_boundary_faces"] for sd in self.mdg.subdomains()]
-        )
-        bdry_ridges = np.concatenate(
-            [sd.tags["domain_boundary_ridges"] for sd in self.mdg.subdomains()]
-        )
-        bdry_nodes = np.concatenate(
-            [sd.tags["domain_boundary_nodes"] for sd in self.mdg.subdomains()]
-        )
+        bdry_faces = self.concatenate_tags("domain_boundary_faces")
+        bdry_ridges = self.concatenate_tags("domain_boundary_ridges")
+        bdry_nodes = self.concatenate_tags("domain_boundary_nodes")
 
         # Compute the boundary divergence and curl
         div = pg.restrict_csc_array(pg.curl(self.mdg), bdry_faces, bdry_ridges)
@@ -449,24 +451,9 @@ class Poincare:
                 loc_incidence, start_cell, directed=False
             )
 
-            # Find the mesh edges that correspond to tree edges
-            c_start, c_end, _ = sps.find(tree)
-            rows = np.hstack((c_start, c_end))
-            cols = np.hstack([np.arange(c_start.size)] * 2)
-            vals = np.ones_like(rows)
-
-            face_finder = abs(div.T) @ sps.csc_array(
-                (vals, (rows, cols)), shape=(div.shape[0], tree.nnz)
-            )
-            # We are only interested in the entries 2, because that means both c_start
-            # and c_end coincide.
-            face_finder.data = face_finder.data == 2
-            face_finder.eliminate_zeros()
-            face = sps.find(face_finder)[0]
-
-            # Flag the relevant mesh edges in the grid
+            # Flag the mesh edges that correspond to tree edges
             cotree_faces = np.zeros(div.shape[1], dtype=bool)
-            cotree_faces[face] = True
+            cotree_faces[self.find_tree_edges(div.T, tree)] = True
 
             # Find the edges on the cycles
             relevant_faces = (bdry_cells @ abs(div)).astype(bool)
@@ -845,12 +832,9 @@ class Poincare:
 
         basis = self.cycles[k]
         system = basis.T @ basis
-        if system.shape == (1, 1):
-            qf = self.hom_basis[k] * (basis.T @ f) / system[0, 0]
-        else:
-            dense_system = system.todense()
-            coeff = np.linalg.solve(dense_system, basis.T @ f)
-            qf = self.hom_basis[k] @ coeff
+        dense_system = system.todense()
+        coeff = np.linalg.solve(dense_system, basis.T @ f)
+        qf = self.hom_basis[k] @ coeff
 
         return np.reshape(qf, f.shape)
 
