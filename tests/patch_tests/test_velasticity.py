@@ -9,7 +9,7 @@ import pygeon as pg
 def test_rigid_body_motion_VLagrange1(unit_poly_sd):
     discr = pg.VecVLagrange1("test")
     data = pp.initialize_data({}, discr.keyword, {pg.LAME_MU: 0.5, pg.LAME_LAMBDA: 1})
-    A = discr.assemble_stiff_matrix(unit_poly_sd, data)
+    A = discr.assemble_stiff_matrix_elasticity(unit_poly_sd, data)
 
     ess_dofs = np.hstack(
         [unit_poly_sd.tags["domain_boundary_nodes"]] * unit_poly_sd.dim
@@ -31,7 +31,7 @@ def test_rigid_body_motion_VLagrange1(unit_poly_sd):
 def test_footing_problem(unit_poly_sd):
     discr = pg.VecVLagrange1("test")
     data = pp.initialize_data({}, discr.keyword, {pg.LAME_MU: 0.5, pg.LAME_LAMBDA: 1})
-    A = discr.assemble_stiff_matrix(unit_poly_sd, data)
+    A = discr.assemble_stiff_matrix_elasticity(unit_poly_sd, data)
 
     bottom = np.hstack(
         [np.isclose(unit_poly_sd.nodes[unit_poly_sd.dim - 1, :], 0)] * unit_poly_sd.dim
