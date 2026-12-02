@@ -687,8 +687,7 @@ class Poincare:
 
         The linking numbers between all candidate cycle pairs are assembled into an
         integer matrix, and its null space gives the coefficients of the relevant cycle
-        combinations. The null space is computed symbolically, so that each basis vector
-        is a primitive integer vector.
+        combinations.
 
         Args:
             U_list (List[np.ndarray]): The submerged polygons.
@@ -706,11 +705,25 @@ class Poincare:
             for j in range(n_cycles):
                 G[i, j] = self.compute_linking_number(U_list[i], P_list[j], n_points=2)
 
-        # The linking numbers are integers, so the null space has a rational basis,
-        # which we obtain symbolically. Then we scale to integers using least common
-        # denominators and greatest common factors.
+        return self.integer_null_space(G)
+
+    def integer_null_space(self, G: np.ndarray) -> np.ndarray:
+        """
+        Computes a basis of primitive integer vectors for the null space of an integer
+        matrix.
+
+        Args:
+            G (np.ndarray): An integer matrix.
+
+        Returns:
+            np.ndarray: Integer matrix whose columns span the null space of G, with the
+            entries of each column having no common factor.
+        """
+        # The matrix is integer, so the null space has a rational basis, which we obtain
+        # symbolically. Then we scale to integers using least common denominators and
+        # greatest common factors.
         null_vecs = sp.Matrix(G).nullspace()
-        coeffs = np.empty((n_cycles, len(null_vecs)), dtype=int)
+        coeffs = np.empty((G.shape[1], len(null_vecs)), dtype=int)
 
         for ind, v in enumerate(null_vecs):
             v *= sp.lcm([v_i.denominator for v_i in v])
