@@ -37,73 +37,36 @@ class VecVLagrange1(pg.VDiscretization, pg.VecLagrange1):
 
     base_discr: pg.VLagrange1
 
-    def assemble_penalisation_matrix(
-        self, sd: pg.Grid, _data: dict | None = None
+    def __init__(self, keyword: str = pg.UNITARY_DATA) -> None:
+        """
+        Initialize the vector discretization class.
+        The base discretization class is pg.VLagrange1.
+
+        Args:
+            keyword (str): The keyword for the vector discretization class.
+                Defaults to pg.UNITARY_DATA.
+        """
+        super().__init__(keyword)
+        self.base_discr = pg.VLagrange1(keyword)
+
+    def assemble_stabilization(
+        self, sd: pg.Grid, cell_weights: np.ndarray
     ) -> sps.csc_array:
         """
-        Assembles and returns the VEM penalisation matrix, which stabilizes the virtual
-        element method by penalizing the non-polynomial part of the solution.
+        Returns the stabilization term of :meth:`pg.VLagrange1.assemble_stabilization`,
+        applied to each component of the vector field.
 
         Args:
             sd (pg.Grid): The grid.
-            data (dict | None): Optional data for the assembly process.
+            cell_weights (np.ndarray): The scaling of the stabilization on each cell.
 
         Returns:
-            sps.csc_array: The penalisation matrix obtained from the discretization.
+            sps.csc_array: The stabilization matrix.
         """
-        # Precomputations
-        cell_nodes = sd.cell_nodes()
-        cell_diams = sd.cell_diameters()
+        S = self.base_discr.assemble_stabilization(sd, cell_weights)
+        return self.vectorize(sd.dim, S)
 
-        # Data allocation
-        size = np.sum(np.square(cell_nodes.sum(0)))
-        rows_I = np.empty(size, dtype=int)
-        cols_J = np.empty(size, dtype=int)
-        data_V = np.empty(size)
-        idx = 0
-
-        for cell, diam in enumerate(cell_diams):
-            loc = slice(cell_nodes.indptr[cell], cell_nodes.indptr[cell + 1])
-            nodes_loc = cell_nodes.indices[loc]
-
-            A = self.assemble_loc_penalisation_matrix(sd, cell, diam, nodes_loc)
-
-            # Save values for local mass matrix in the global structure
-            cols = np.tile(nodes_loc, (nodes_loc.size, 1))
-            loc_idx = slice(idx, idx + cols.size)
-            rows_I[loc_idx] = cols.T.ravel()
-            cols_J[loc_idx] = cols.ravel()
-            data_V[loc_idx] = A.ravel()
-            idx += cols.size
-
-        scalar_pen = sps.csc_array((data_V, (rows_I, cols_J)))
-        return sps.kron(sps.eye_array(sd.dim), scalar_pen).tocsc()
-
-    def assemble_loc_penalisation_matrix(
-        self, sd: pg.Grid, cell: int, diam: float, nodes: np.ndarray
-    ) -> np.ndarray:
-        r"""
-        Computes the local VEM penalisation matrix
-        :math:`((I - \Pi) u, (I - \Pi) v)` on a given cell, in the degrees of freedom,
-        stabilizing the non-polynomial part. Based on the Hitchhiker's (6.5).
-
-        Args:
-            sd (pg.Grid): The grid.
-            cell (int): The index of the cell on which to compute the matrix.
-            diam (float): The diameter of the cell.
-            nodes (np.ndarray): The array of nodes associated with the cell.
-
-        Returns:
-            np.ndarray: The computed local VEM penalisation matrix.
-        """
-        proj = self.base_discr.assemble_loc_proj_to_mon(sd, cell, diam, nodes)
-
-        D = self.base_discr.assemble_loc_dofs_of_monomials(sd, cell, diam, nodes)
-        I_minus_Pi = np.eye(nodes.size) - D @ proj
-
-        return I_minus_Pi.T @ I_minus_Pi
-
-    def assemble_stiff_matrix(
+    def assemble_stiff_matrix_elasticity(
         self, sd: pg.Grid, data: dict | None = None
     ) -> sps.csc_array:
         r"""
@@ -124,15 +87,14 @@ class VecVLagrange1(pg.VDiscretization, pg.VecLagrange1):
         Returns:
             sps.csc_array: The assembled global stiffness matrix.
         """
-        # compute the two parts of the global stiffness matrix
-        sym_sym = self.assemble_symgrad_symgrad_matrix(sd, data)
-        div_div = self.assemble_div_div_matrix(sd, data)
+        # The stabilization is scaled with 2 mu
+        mu = pg.get_cell_data(sd, data, self.keyword, pg.LAME_MU)
+        cell_weights = 2 * mu * sd.cell_diameters() ** (sd.dim - 2)
 
-        # penalisation
-        dofi_dofi = self.assemble_penalisation_matrix(sd)
+        A = super().assemble_stiff_matrix_elasticity(sd, data)
+        A += self.assemble_stabilization(sd, cell_weights)
 
-        # return the global stiffness matrix
-        return sym_sym + div_div + dofi_dofi
+        return A
 
     def get_range_discr_class(self, dim: int) -> Type[pg.Discretization]:
         """
@@ -148,48 +110,3 @@ class VecVLagrange1(pg.VDiscretization, pg.VecLagrange1):
         raise NotImplementedError(
             "There's no range discr for the vector VLagrangian 1 in PyGeoN"
         )
-
-    def compute_stress(
-        self,
-        sd: pg.Grid,
-        u: np.ndarray,
-        data: dict,
-    ) -> np.ndarray:
-        """
-        Compute the stress tensor for a given displacement field at the cell centers,
-        as a (num_cells, dim, dim) array.
-
-        Args:
-            sd (pg.Grid): The grid.
-            u (np.ndarray): The displacement field.
-            data (dict): Data for the computation including the Lamé parameters accessed
-                with the keys pg.LAME_LAMBDA and pg.LAME_MU.
-                Both float and np.ndarray are accepted.
-
-        Returns:
-            np.ndarray: The stress tensor.
-        """
-        # construct the differentials
-        symgrad = self.assemble_symgrad_matrix(sd)
-        div = self.assemble_div_matrix(sd)
-
-        p0 = pg.PwConstants(self.keyword)
-        proj = p0.eval_at_cell_centers(sd)
-
-        # retrieve Lamé parameters
-        mu = pg.get_cell_data(sd, data, self.keyword, pg.LAME_MU)
-        mu = np.tile(mu, np.square(sd.dim))
-        lambda_ = pg.get_cell_data(sd, data, self.keyword, pg.LAME_LAMBDA)
-
-        # compute the two terms and split on each component
-        sigma = np.array(np.split(2 * mu * (symgrad @ u), np.square(sd.dim)))
-        sigma[:: (sd.dim + 1)] += lambda_ * (div @ u)
-
-        # compute the actual dofs
-        sigma = sigma @ proj
-
-        # create the indices to re-arrange the components for the second
-        # order tensor
-        idx = np.arange(np.square(sd.dim)).reshape((sd.dim, -1), order="F")
-
-        return sigma[idx].T
