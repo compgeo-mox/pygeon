@@ -19,3 +19,9 @@ expected, and in `tests/tutorials`.
 
 The structure is checked by `tests/test_structure.py`, which lists the current
 exceptions.
+
+## Use of AI tools
+
+AI coding assistants may help, but whoever contributes remains fully responsible for
+the submitted work: they understand every change, verify that it is correct and test
+it. The use of AI tools is disclosed in the pull request.
