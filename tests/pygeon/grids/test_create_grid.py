@@ -153,6 +153,13 @@ def test_as_mdg():
     assert isinstance(pg.unit_grid(1, 0.5, as_mdg=True), pg.MixedDimensionalGrid)
 
 
+@pytest.mark.parametrize("dim", [-1, 4])
+@pytest.mark.parametrize("structured", [False, True])
+def test_unit_grid_wrong_dim(dim, structured):
+    with pytest.raises(ValueError):
+        pg.unit_grid(dim, 0.5, structured=structured)
+
+
 def test_wrong_input_reference_element():
     with pytest.raises(ValueError):
         pg.reference_element(0)

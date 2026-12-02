@@ -81,11 +81,6 @@ def test_point_grid(discr, ref_sd_0d):
     with pytest.raises(NotImplementedError):
         discr.get_range_discr_class(ref_sd_0d.dim)
 
-    with pytest.raises(ValueError):
-        sd_copy = ref_sd_0d.copy()
-        sd_copy.dim = -1
-        discr.assemble_diff_matrix(sd_copy)
-
 
 def test_postprocess_darcy_flux(discr, tilted_sd):
     # The tensor and the slope are given in the ambient coordinates: on the grid only
