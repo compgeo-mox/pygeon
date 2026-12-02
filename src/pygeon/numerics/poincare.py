@@ -646,9 +646,10 @@ class Poincare:
                     # Using x = p_j + alpha * tau and Z dot tau = 0, we rewrite:
                     # Z dot (x - y) = Z dot (c + alpha * tau) = Z dot c
 
-                    # Now the inner integral simplifies to 1/(4*pi) * \int_U (Z \cdot c)
-                    # / |c + alpha * tau|^3 The numerator is independent of alpha, so we
-                    # move it out of the integral
+                    # Now the inner integral simplifies to
+                    #     1/(4*pi) * \int_U (Z \cdot c) / |c + alpha * tau|^3
+                    # The numerator is independent of alpha, so we move it out of the
+                    # integral
                     Z_dot_c = Z[:, j] @ c
 
                     # The remaining integral is \int 1 / |c + alpha * tau|^3, for which
