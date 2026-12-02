@@ -564,7 +564,7 @@ class RT1(HDiv):
         # Compute the tangent in the plane of the grid by taking local indices
         tangent = lambda i, j: coords_loc[:, j] - coords_loc[:, i]
 
-        # Helper functions psi_k as outlined in the notes in docs/RT1.md
+        # Helper functions psi_k as outlined in the notes in docs/reports/RT1.md
         edge_nodes = pg.PwQuadratics().get_local_edge_nodes(dim)
         n_edges = edge_nodes.shape[0]
 
@@ -590,7 +590,7 @@ class RT1(HDiv):
             for edge in node_edges[i]:
                 point = dim + 1 + edge
                 Psi[dof, dim * point : dim * (point + 1)] = 0.5 * tangent(j, i)
-            # See docs/RT1.md
+            # See docs/reports/RT1.md
             Psi[dof] -= psi_k[j] - psi_k[i]
             Psi[dof] *= signs[dof]
 
@@ -617,7 +617,7 @@ class RT1(HDiv):
         # Preallocation
         basis = np.empty((pg.AMBIENT_DIM, sd.dim))
 
-        # As outlined in docs/RT1, the only nonzero basis function
+        # As outlined in docs/reports/RT1.md, the only nonzero basis function
         # at the center are the cell-based ones, given by
         # phi_k = sum_i lambda_k lambda_i tau_ki
         for ind in np.arange(sd.dim):
