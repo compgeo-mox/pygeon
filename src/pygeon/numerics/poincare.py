@@ -15,8 +15,8 @@ from pygeon.numerics.innerproducts import mass_matrix
 
 class Poincare:
     """
-    Class for generating Poincaré operators p and q that satisfy :math:`pd + dp
-    + q = I` with d the exterior derivative, following the construction from
+    Class for generating Poincaré operators p and q that satisfy :math:`pd + dp + q = I`
+    with d the exterior derivative, following the construction from
     https://arxiv.org/abs/2410.08830.
     """
 
@@ -140,8 +140,8 @@ class Poincare:
         """
         Removes fracture tips from the subspaces.
 
-        These are essential boundary conditions and therefore do not appear in the
-        bar or zero spaces.
+        These are essential boundary conditions and therefore do not appear in the bar
+        or zero spaces.
         """
         tip_ridges = np.concatenate(
             [sd.tags["tip_ridges"] for sd in self.mdg.subdomains()]
@@ -170,8 +170,8 @@ class Poincare:
         # We first compute the cohomology of the face-based forms
         self.compute_face_cohomology()
 
-        # A quick dimension check to see if the domain spaces already have the
-        # same dimension as the range spaces.
+        # A quick dimension check to see if the domain spaces already have the same
+        # dimension as the range spaces.
         dim_diff = self.get_subspace_dim_differences()
 
         # A ridge cohomology calculation is needed if the dimensions don't match.
@@ -197,9 +197,9 @@ class Poincare:
         Returns the dimension mismatch between the bar and zero spaces.
 
         The entries correspond to the difference between the number of degrees of
-        freedom in the bar space and in the complementary zero space for each
-        form order, excluding the top-dimensional space. A nonzero value signals
-        that cohomology still needs to be accounted for.
+        freedom in the bar space and in the complementary zero space for each form
+        order, excluding the top-dimensional space. A nonzero value signals that
+        cohomology still needs to be accounted for.
 
         Returns:
             np.ndarray: Vector of dimension differences for each form order.
@@ -215,14 +215,14 @@ class Poincare:
         """
         Computes the topological cycles associated with face-based cohomology.
 
-        The method identifies closed surface components that correspond to holes in
-        the domain and moves one representative face from the zero space into the
-        cohomology space for each independent class.
+        The method identifies closed surface components that correspond to holes in the
+        domain and moves one representative face from the zero space into the cohomology
+        space for each independent class.
         """
         k = self.dim - 1
 
-        # The zero space includes a cycle in 2D or a closed surface in 3D.
-        # We find these cycles by pruning the graph.
+        # The zero space includes a cycle in 2D or a closed surface in 3D. We find these
+        # cycles by pruning the graph.
         curl = pg.curl(self.mdg)
         curl *= self.zer_spaces[k][:, None]
 
@@ -232,10 +232,9 @@ class Poincare:
         if not np.any(surface):
             return
 
-        # We need to identify the surfaces that surround each hole. For that, we
-        # need to add the holes as cells in an extended div matrix. We first
-        # find the number of closed boundaries by using the face-ridge
-        # connectivity on the boundary.
+        # We need to identify the surfaces that surround each hole. For that, we need to
+        # add the holes as cells in an extended div matrix. We first find the number of
+        # closed boundaries by using the face-ridge connectivity on the boundary.
         bdry_faces = np.concatenate(
             [sd.tags["domain_boundary_faces"] for sd in self.mdg.subdomains()]
         )
@@ -265,9 +264,8 @@ class Poincare:
                     np.logical_and(sub_bdry[sub_1], sub_bdry[sub_2])
                 )
 
-        # Create a tree that connects the subdomains. Using the tree, we can
-        # move one face from each closed surface from the zero space to the
-        # cohomology space
+        # Create a tree that connects the subdomains. Using the tree, we can move one
+        # face from each closed surface from the zero space to the cohomology space
         sub_tree = sps.csgraph.breadth_first_tree(connectivity, 0, directed=False)
         for sub_i, sub_j, _ in zip(*sps.find(sub_tree)):
             face = np.argmax(np.logical_and(sub_bdry[sub_i], sub_bdry[sub_j]))
@@ -282,9 +280,9 @@ class Poincare:
         """
         Prunes a graph until only the closed surfaces surrounding holes remains.
 
-        The procedure iteratively removes vertices and edges that are not part of
-        the boundary manifold. The surviving rows indicate the incidence entries
-        forming the relevant closed surface.
+        The procedure iteratively removes vertices and edges that are not part of the
+        boundary manifold. The surviving rows indicate the incidence entries forming the
+        relevant closed surface.
 
         Args:
             incidence (sps.csc_array): Incidence matrix of the graph.
@@ -306,8 +304,8 @@ class Poincare:
             if np.all(keep_edge):
                 break
         else:
-            # I was not able to construct an unprunable graph, but let's keep
-            # this safegaurd in place anyways.
+            # I was not able to construct an unprunable graph, but let's keep this
+            # safeguard in place anyway.
             raise RuntimeError(
                 "Could not prune graph to a surface."
             )  # pragma: no cover
@@ -350,8 +348,8 @@ class Poincare:
         Computes cohomology classes associated with boundary ridge cycles.
 
         This is only needed in 3D when the face cohomology does not yet match the
-        zero-space dimension. The method builds boundary node cycles and converts
-        them to ridge-based homology representatives.
+        zero-space dimension. The method builds boundary node cycles and converts them
+        to ridge-based homology representatives.
         """
         bdry_faces = np.concatenate(
             [sd.tags["domain_boundary_faces"] for sd in self.mdg.subdomains()]
@@ -413,8 +411,8 @@ class Poincare:
             curl (sps.csc_array): The boundary curl operator.
 
         Returns:
-            list[np.ndarray]: A list of node cycles, one for each independent
-            boundary cycle.
+            list[np.ndarray]: A list of node cycles, one for each independent boundary
+            cycle.
         """
         # Compute the number of connected components of the boundary
         incidence = div @ div.T
@@ -441,8 +439,8 @@ class Poincare:
             face_finder = abs(div.T) @ sps.csc_array(
                 (vals, (rows, cols)), shape=(div.shape[0], tree.nnz)
             )
-            # We are only interested in the entries 2, because that means both
-            # c_start and c_end coincide.
+            # We are only interested in the entries 2, because that means both c_start
+            # and c_end coincide.
             face_finder.data = face_finder.data == 2
             face_finder.eliminate_zeros()
             face = sps.find(face_finder)[0]
@@ -474,8 +472,8 @@ class Poincare:
 
         Args:
             cycle (np.ndarray): Ordered node indices forming a cycle.
-            face_nodes (sps.lil_array): Incidence matrix mapping boundary faces to
-                their nodes.
+            face_nodes (sps.lil_array): Incidence matrix mapping boundary faces to their
+                nodes.
 
         Returns:
             np.ndarray: Indices of the boundary edges belonging to the cycle.
@@ -524,8 +522,8 @@ class Poincare:
         nodes = np.where(bdry_nodes)[0]
         U[:, ::2] = self.top_sd.nodes[:, nodes[extended_cycle]]
 
-        # Find an adjacent 3D cell for each boundary ridge
-        # and fill the odd entries with the cell centers
+        # Find an adjacent 3D cell for each boundary ridge and fill the odd entries with
+        # the cell centers
         adj_faces = abs(pg.curl(self.mdg)[:, bdry_ridges])
         adjacency = abs(pg.div(self.mdg)) @ adj_faces[:, edge_cycle]
         adjacency = adjacency.tocsc()
@@ -583,8 +581,8 @@ class Poincare:
                 cf = cell_faces[face, :].col
                 cell = cf[cf != cell][0]
 
-            # Move to the unique other face that is adjacent
-            # to the current cell and node
+            # Move to the unique other face that is adjacent to the current cell and
+            # node
             cf = (cf_csc[:, cell] * face_nodes[node, :]).indices
             face = cf[cf != face][0]
 
@@ -648,10 +646,9 @@ class Poincare:
                     # Using x = p_j + alpha * tau and Z dot tau = 0, we rewrite:
                     # Z dot (x - y) = Z dot (c + alpha * tau) = Z dot c
 
-                    # Now the inner integral simplifies to
-                    # 1/(4*pi) * \int_U (Z \cdot c) / |c + alpha * tau|^3
-                    # The numerator is independent of alpha, so we move it out
-                    # of the integral
+                    # Now the inner integral simplifies to 1/(4*pi) * \int_U (Z \cdot c)
+                    # / |c + alpha * tau|^3 The numerator is independent of alpha, so we
+                    # move it out of the integral
                     Z_dot_c = Z[:, j] @ c
 
                     # The remaining integral is \int 1 / |c + alpha * tau|^3, for which
@@ -688,17 +685,19 @@ class Poincare:
         """
         Selects the independent linear combinations of ridge cycles.
 
-        The linking numbers between all candidate cycle pairs are assembled into
-        a matrix, and the null space gives the coefficients of the relevant
-        cycle combinations.
+        The linking numbers between all candidate cycle pairs are assembled into an
+        integer matrix, and its null space gives the coefficients of the relevant cycle
+        combinations. The null space is computed symbolically, so that each basis vector
+        is a primitive integer vector.
 
         Args:
             U_list (List[np.ndarray]): The submerged polygons.
             P_list (List[np.ndarray]): The shifted polygons.
 
         Returns:
-            np.ndarray: Coefficient matrix defining the linear combinations that
-            span the relevant homology classes.
+            np.ndarray: Integer coefficient matrix whose columns span the null space of
+            the linking matrix, defining the linear combinations that span the relevant
+            homology classes.
         """
         n_cycles = len(U_list)
         G = np.empty((n_cycles,) * 2)
@@ -718,9 +717,9 @@ class Poincare:
         """
         Updates the edge bar/zero/homology subspaces after ridge cohomology.
 
-        The cycle-supporting edges are removed from the bar space, the remaining
-        tree edges are chosen for the zero space, and one edge per cycle is moved
-        into the cohomology subspace.
+        The cycle-supporting edges are removed from the bar space, the remaining tree
+        edges are chosen for the zero space, and one edge per cycle is moved into the
+        cohomology subspace.
         """
         # Flag all the nodes on the cycles except the starting node
         cycle_nodes = abs(self.cycles[1]).T @ abs(pg.grad(self.mdg))
@@ -738,8 +737,8 @@ class Poincare:
         # Choose a single edge per cycle
         starting_edges = self.cycles[1].indices[self.cycles[1].indptr[:-1]]
 
-        # Define the zero space as the complement of the bar space
-        # and move the starting edge to the homology space
+        # Define the zero space as the complement of the bar space and move the starting
+        # edge to the homology space
         zer_space = np.logical_not(bar_space)
         zer_space[starting_edges] = False
 
@@ -806,10 +805,10 @@ class Poincare:
 
         Args:
             k (int): Order of the differential k-form that is input.
-            f (np.ndarray): The input differential k-form
-                as an array of the degrees of freedom.
-            solver (Callable): The solver function to use.
-                Defaults to sps.linalg.spsolve.
+            f (np.ndarray): The input differential k-form as an array of the degrees of
+                freedom.
+            solver (Callable): The solver function to use. Defaults to
+                sps.linalg.spsolve.
 
         Returns:
             np.ndarray: The image of f under the Poincaré operator, i.e. p(f).
@@ -895,8 +894,8 @@ class Poincare:
         solver: Callable = sps.linalg.spsolve,
     ) -> np.ndarray:
         """
-        Solve a linear system on the subspace of differential forms identified by
-        the Poincare object.
+        Solve a linear system on the subspace of differential forms identified by the
+        Poincare object.
 
         Args:
             k (int): Order of the k-form.
@@ -927,15 +926,14 @@ class Poincare:
         self, k: int, Mass: sps.csc_array | None = None
     ) -> np.ndarray:
         """
-        Computes a harmonic basis for the cohomology space of degree k: the
-        cohomology basis is made Mass-orthogonal to the range of the differential, and
-        each column is normalized in the Mass-norm.
+        Computes a harmonic basis for the cohomology space of degree k: the cohomology
+        basis is made Mass-orthogonal to the range of the differential, and each column
+        is normalized in the Mass-norm.
 
         Args:
             k (int): Degree of the cohomology space.
-            Mass (sps.csc_array | None): Mass matrix used for the
-                orthogonalization. If not provided, a default mass matrix is
-                constructed.
+            Mass (sps.csc_array | None): Mass matrix used for the orthogonalization. If
+                not provided, a default mass matrix is constructed.
 
         Returns:
             np.ndarray: The harmonic basis functions for the cohomology space.
