@@ -74,7 +74,9 @@ class Poincare:
             sps.csc_array((bar.size, 0), dtype=int) for bar in self.bar_spaces
         ]
 
-    def flag_edges_3d(self, keep_node: np.ndarray | None = None) -> np.ndarray:
+    def flag_edges_3d(
+        self, keep_node: np.ndarray | None = None, root: int | None = None
+    ) -> np.ndarray:
         """
         Flags the edges of the grid that form a spanning tree of the nodes.
 
@@ -83,6 +85,8 @@ class Poincare:
         Args:
             keep_node (np.ndarray | None): The nodes to include in the tree, as a mask.
                 Defaults to None, all the nodes.
+            root (int | None): The node from which the tree is grown. Defaults to None,
+                the central node.
 
         Returns:
             np.ndarray: Boolean array with flagged edges.
@@ -90,12 +94,31 @@ class Poincare:
         if keep_node is None:
             keep_node = np.ones(self.mdg.num_subdomain_peaks())
 
+        if root is None:
+            root = self.find_central_node()
+
         grad = pg.grad(self.mdg) * keep_node
         incidence = grad.T @ grad
 
-        root = self.find_central_node()
-
         tree = sps.csgraph.breadth_first_tree(incidence, root, directed=False)
+        tree_edges = self.find_tree_edges(grad, tree)
+
+        flagged_edges = np.ones(grad.shape[0], dtype=bool)
+        flagged_edges[tree_edges] = False
+
+        return flagged_edges
+
+    def find_tree_edges(self, grad: sps.csc_array, tree: sps.csr_array) -> np.ndarray:
+        """
+        Finds the edges of the grid that connect the node pairs of a tree.
+
+        Args:
+            grad (sps.csc_array): The gradient, i.e. the edge-node incidence matrix.
+            tree (sps.csr_array): The tree, as a graph on the nodes.
+
+        Returns:
+            np.ndarray: Indices of the edges in the tree.
+        """
         c_start, c_end, _ = sps.find(tree)
 
         rows = np.hstack((c_start, c_end))
@@ -105,12 +128,8 @@ class Poincare:
         edge_finder = abs(grad) @ sps.csc_array((vals, (rows, cols)), shape=shape)
 
         edge, _, nr_common_nodes = sps.find(edge_finder)
-        tree_edges = edge[nr_common_nodes == 2]
 
-        flagged_edges = np.ones(grad.shape[0], dtype=bool)
-        flagged_edges[tree_edges] = False
-
-        return flagged_edges
+        return edge[nr_common_nodes == 2]
 
     def find_central_node(self) -> int:
         """
@@ -737,33 +756,51 @@ class Poincare:
         """
         Updates the edge bar/zero/homology subspaces after ridge cohomology.
 
-        The cycle-supporting edges are removed from the bar space, the remaining tree
-        edges are chosen for the zero space, and one edge per cycle is moved into the
-        cohomology subspace.
+        The zero space is a spanning tree of the nodes, the homology space contains one
+        edge per cycle, and the cycles are supported on the zero and homology spaces
+        only. The cycles may share nodes and edges.
         """
-        # Flag all the nodes on the cycles except the starting node
-        cycle_nodes = abs(self.cycles[1]).T @ abs(pg.grad(self.mdg))
-        cycle_nodes.data[cycle_nodes.indptr[:-1]] = 0
-        # Remove the flagged nodes from the set for the tree computation
-        keep_nodes = np.logical_not(cycle_nodes.sum(axis=0).astype(bool))
+        grad = pg.grad(self.mdg)
 
-        # Compute a spanning tree for the unflagged nodes
-        # The bar space is given by all the edges
-        #   - that are outside of this tree
-        #   - and outside of the cycles
-        bar_space = self.flag_edges_3d(keep_nodes)
-        bar_space[self.cycles[1].indices] = False
+        # Consider the graph formed by all the edges on the cycles
+        on_cycle = abs(self.cycles[1]).sum(axis=1).astype(bool)
+        cycle_grad = grad * on_cycle[:, None]
+        cycle_graph = abs(cycle_grad).T @ abs(cycle_grad)
+        _, subgraph = sps.csgraph.connected_components(cycle_graph)
 
-        # Choose a single edge per cycle
-        starting_edges = self.cycles[1].indices[self.cycles[1].indptr[:-1]]
+        # Keep a single node for each connected subgraph of the cycle graph. The
+        # central node goes first, so that it is kept and can be the root of the tree
+        root = self.find_central_node()
+        cycle_nodes = abs(cycle_grad).sum(axis=0).astype(bool)
 
-        # Define the zero space as the complement of the bar space and move the starting
-        # edge to the homology space
-        zer_space = np.logical_not(bar_space)
-        zer_space[starting_edges] = False
+        candidates = np.append(root, np.flatnonzero(cycle_nodes))
+        _, first = np.unique(subgraph[candidates], return_index=True)
+        kept_cycle_nodes = candidates[first]
 
-        hom_space = np.zeros_like(bar_space)
-        hom_space[starting_edges] = True
+        keep_nodes = np.logical_not(cycle_nodes)
+        keep_nodes[kept_cycle_nodes] = True
+
+        # Grow a tree from each kept node through its subgraph of the cycle graph. The
+        # edges outside of this spanning forest form the homology space, one edge for
+        # each cycle
+        hom_space = on_cycle.copy()
+        for node in kept_cycle_nodes:
+            tree = sps.csgraph.breadth_first_tree(cycle_graph, node, directed=False)
+            hom_space[self.find_tree_edges(cycle_grad, tree)] = False
+
+        # Sanity check that all cycles are found
+        assert self.cycles[1].shape[1] == np.sum(hom_space), (
+            f"The cycles leave {np.sum(hom_space)} edges outside of a spanning forest, "
+            f"while there are {self.cycles[1].shape[1]} cycles."
+        )
+
+        # Compute a spanning tree for the kept nodes. Together with the forest of the
+        # cycle graph, it forms the zero space. The bar space is given by all the edges
+        # that are outside of this tree and outside of the cycles
+        bar_space = self.flag_edges_3d(keep_nodes, root)
+        bar_space[on_cycle] = False
+
+        zer_space = np.logical_not(bar_space | hom_space)
 
         # Overwrite the edge subspaces
         self.bar_spaces[1] = bar_space
