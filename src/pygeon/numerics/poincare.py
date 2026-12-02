@@ -5,8 +5,8 @@ from typing import Callable, List, Tuple, cast
 import networkx as nx
 import numpy as np
 import scipy.integrate as spi
-import scipy.linalg as spla
 import scipy.sparse as sps
+import sympy as sp
 
 import pygeon as pg
 from pygeon.numerics.differentials import exterior_derivative as diff
@@ -700,16 +700,22 @@ class Poincare:
             homology classes.
         """
         n_cycles = len(U_list)
-        G = np.empty((n_cycles,) * 2)
+        G = np.empty((n_cycles, n_cycles), dtype=int)
 
         for i in range(n_cycles):
             for j in range(n_cycles):
                 G[i, j] = self.compute_linking_number(U_list[i], P_list[j], n_points=2)
 
-        coeffs = spla.null_space(G)
-        coeffs /= np.min(np.abs(coeffs[coeffs != 0]), axis=0)
+        # The linking numbers are integers, so the null space has a rational basis,
+        # which we obtain symbolically. Then we scale to integers using least common
+        # denominators and greatest common factors.
+        null_vecs = sp.Matrix(G).nullspace()
+        coeffs = np.empty((n_cycles, len(null_vecs)), dtype=int)
 
-        assert np.allclose(coeffs, coeffs.round()), "Non-integer coefficients?"
+        for ind, v in enumerate(null_vecs):
+            v *= sp.lcm([v_i.denominator for v_i in v])
+            v /= sp.gcd(list(v))
+            coeffs[:, ind] = np.array(v, dtype=int).ravel()
 
         return coeffs
 
