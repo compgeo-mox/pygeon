@@ -205,11 +205,11 @@ def field(discr_class: type) -> sp.Expr | sp.Matrix:
     match discr_class.tensor_order, discr_class:
         case pg.SCALAR, _:
             return (1 + x[0] + 2 * x[1] + x[2]) ** discr_class.poly_order
-        case pg.VECTOR, pg.RT0:
+        case pg.VECTOR, pg.RT0 | pg.VRT0:
             return a + 1.5 * x
         case pg.VECTOR, _:
             return a + A * x
-        case pg.MATRIX, pg.VecRT0:
+        case pg.MATRIX, pg.VecRT0 | pg.VecVRT0:
             return a * sp.ones(1, 3) + c * x.T
         case pg.MATRIX, _ if "Sym" in discr_class.__name__:
             return (A + A.T) * (1 + w)
@@ -245,6 +245,8 @@ def field(discr_class: type) -> sp.Expr | sp.Matrix:
         pg.VecBDM1,
         pg.VecRT1,
         pg.VLagrange1,
+        pg.VRT0,
+        pg.VecVRT0,
     ],
 )
 @pytest.mark.parametrize("tilted", [False, True])
@@ -301,10 +303,6 @@ def test_mass_matrices_are_invariant_under_rotation(discr_class, method, unit_sd
     discr = discr_class("test")
 
     K = np.array([[3.0, 1.0, 0.5], [1.0, 2.0, 0.3], [0.5, 0.3, 1.0]])
-    if discr_class is pg.VRT0:
-        # The stabilization of the MVEM of PorePy scales with the infinity norm of
-        # K^{-1}, which is not invariant under rotation
-        K = 2 * np.eye(3)
 
     matrices = []
     for sd, K_sd in ((unit_sd, K), (rotated_sd, Q @ K @ Q.T)):

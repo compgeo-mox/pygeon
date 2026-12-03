@@ -10,7 +10,7 @@ class VecVRT0(pg.VecDiscretization):
     Matrix-valued virtual element discretization with each row in :class:`pg.VRT0`.
     """
 
-    poly_order = 1
+    poly_order = 0
     """Polynomial degree of the basis functions"""
 
     tensor_order = pg.MATRIX
@@ -71,4 +71,4 @@ class VecVRT0(pg.VecDiscretization):
         Returns:
             Type[pg.Discretization]: The range discretization class.
         """
-        return pg.VecPwConstants
+        return pg.VecPwMConstants
