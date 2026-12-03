@@ -11,7 +11,7 @@ class MatPwMConstants(pg.VDiscretization, pg.MatPwConstants):
     def __init__(self, keyword: str = pg.UNITARY_DATA) -> None:
         """
         Initialize the matrix discretization class.
-        The base discretization class is pg.VecPwConstants.
+        The base discretization class is pg.VecPwMConstants.
 
         Args:
             keyword (str): The keyword for the matrix discretization class.
