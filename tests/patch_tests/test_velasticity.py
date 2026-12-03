@@ -49,4 +49,4 @@ def test_footing_problem(unit_poly_sd):
     u = ls.solve()
     sigma = discr.compute_stress(unit_poly_sd, u, data)
 
-    assert np.all(np.trace(sigma, axis1=1, axis2=2) <= 0)
+    assert np.all(np.trace(sigma, axis1=0, axis2=1) <= 0)
