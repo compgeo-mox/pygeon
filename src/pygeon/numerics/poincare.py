@@ -4,7 +4,6 @@ from typing import Callable, cast
 
 import networkx as nx
 import numpy as np
-import scipy.integrate as spi
 import scipy.sparse as sps
 import sympy as sp
 
@@ -619,9 +618,7 @@ class Poincare:
 
         return P
 
-    def compute_linking_number(
-        self, U: np.ndarray, P: np.ndarray, n_points: int = 5
-    ) -> float:
+    def compute_linking_number(self, U: np.ndarray, P: np.ndarray) -> int:
         r"""
         Computes the linking number of two closed polygons U and P.
 
@@ -629,81 +626,73 @@ class Poincare:
 
         .. math::
 
-            \frac{1}{4 \pi} \int_P \int_U \frac{Z \cdot (x - y)}{|x - y|^3}
+            \frac{1}{4 \pi} \int_P \int_U \frac{(dx \times dy) \cdot (x - y)}{|x - y|^3}
 
-        where :math:`x(\alpha)` traces P, :math:`y(\beta)` traces U, and :math:`Z` is
-        the cross product of the two segment tangents. The result is rounded to the
-        closest integer when it is within 0.25 from it; otherwise the number of
-        quadrature points is doubled, up to 16.
+        where :math:`x` traces P and :math:`y` traces U. For two straight segments, the
+        integral equals the signed solid angle :math:`\Omega` of the quadrilateral
+        spanned by their endpoints, divided by :math:`4 \pi`. We evaluate it exactly
+        with the formula of Klenin and Langowski (Biopolymers 54, 2000):
+
+        .. math::
+
+            \Omega = \operatorname{sign}((r_{34} \times r_{12}) \cdot r_{13})
+            \sum_{m = 1}^4 \arcsin(n_m \cdot n_{m + 1})
+
+        Here, :math:`r_1 r_2` is a segment of U, :math:`r_3 r_4` is a segment of P,
+        :math:`r_{ab} = r_b - r_a`, and :math:`n_1, \ldots, n_4` are the normalized
+        cross products :math:`r_{13} \times r_{14}`, :math:`r_{14} \times r_{24}`,
+        :math:`r_{24} \times r_{23}`, and :math:`r_{23} \times r_{13}`, with
+        :math:`n_5 = n_1`.
 
         Args:
             U (np.ndarray): The vertices of the first polygon, of shape (3, n).
             P (np.ndarray): The vertices of the second polygon, of shape (3, m).
-            n_points (int): The number of quadrature points on each segment of U.
 
         Returns:
-            float: The linking number.
+            int: The linking number.
 
         Raises:
-            RuntimeError: If the integral is not close to an integer with 16 quadrature
-                points.
+            RuntimeError: If the result is not an integer, which happens if the polygons
+                are not closed or if they intersect.
         """
-        integral = 0.0
+        # All segment pairs are handled at once. The arrays are indexed by i for the
+        # spatial dimension, j for the segments of U, and l for the segments of P.
+        r1 = U[:, :-1, None]
+        r2 = U[:, 1:, None]
+        r3 = P[:, None, :-1]
+        r4 = P[:, None, 1:]
 
-        # Loop over segments of U
-        for i in range(U.shape[1] - 1):
-            Z = np.cross(P[:, 1:] - P[:, :-1], U[:, i + 1] - U[:, i], axis=0)
+        r13 = r3 - r1
+        r14 = r4 - r1
+        r23 = r3 - r2
+        r24 = r4 - r2
 
-            # Loop over segments of P
-            for j in range(P.shape[1] - 1):
-                # tangent vector of the P segment (constant over alpha)
-                tau = P[:, j + 1] - P[:, j]
-                tau_sqrd = tau @ tau
+        # The unit normals of the four faces, of shape (i, j, l). A face is degenerate
+        # if the segments are coplanar, in which case the sign below is zero.
+        normals = []
+        for a, b in [(r13, r14), (r14, r24), (r24, r23), (r23, r13)]:
+            n = np.cross(a, b, axis=0)
+            norm = np.sqrt(np.einsum("ijl,ijl->jl", n, n))
+            normals.append(np.divide(n, norm, out=np.zeros_like(n), where=norm > 0))
 
-                def inner(beta: np.ndarray) -> np.ndarray:
-                    """Closed-form alpha-integral."""
-                    # y-values, given beta
-                    y = np.outer(U[:, i], 1 - beta) + np.outer(U[:, i + 1], beta)
+        # The solid angle of each segment pair, of shape (j, l)
+        omega = np.zeros(r13.shape[1:])
+        for n_m, n_next in zip(normals, normals[1:] + normals[:1]):
+            omega += np.arcsin(np.clip(np.einsum("ijl,ijl->jl", n_m, n_next), -1, 1))
+        r34_x_r12 = np.cross(r4 - r3, r2 - r1, axis=0)
+        omega *= np.sign(np.einsum("ijl,ijl->jl", r34_x_r12, r13))
 
-                    # Rewrite in terms of c = p_j - y
-                    c = P[:, j][:, None] - y
+        linking_number = np.sum(omega) / (4 * np.pi)
 
-                    # Using x = p_j + alpha * tau and Z dot tau = 0, we rewrite:
-                    # Z dot (x - y) = Z dot (c + alpha * tau) = Z dot c
-
-                    # Now the inner integral simplifies to
-                    #     1/(4*pi) * \int_U (Z \cdot c) / |c + alpha * tau|^3
-                    # The numerator is independent of alpha, so we move it out of the
-                    # integral
-                    Z_dot_c = Z[:, j] @ c
-
-                    # The remaining integral is \int 1 / |c + alpha * tau|^3, for which
-                    # Claude gave a closed formula.
-                    b = tau @ c
-                    c0 = np.sum(c * c, axis=0)
-                    D = tau_sqrd * c0 - b**2
-                    R0 = np.sqrt(c0)
-                    R1 = np.sqrt(tau_sqrd + 2 * b + c0)
-
-                    return (Z_dot_c / D) * ((tau_sqrd + b) / R1 - b / R0) / (4 * np.pi)
-
-                # The outer integral needs numerical quadrature
-                integral += spi.fixed_quad(inner, 0, 1, n=n_points)[0]
-
-        # Check if the results are sufficiently close to integers
-        rounded_int = np.round(integral)
-        if np.abs(integral - rounded_int) <= 0.25:
-            return rounded_int
-
-        # Check if the number of quadrature points is reasonably small
-        if n_points >= 16:
+        # For closed and disjoint polygons, the linking number is an integer
+        rounded_int = np.round(linking_number)
+        if np.abs(linking_number - rounded_int) > 1e-6:
             raise RuntimeError(
-                f"Linking number computation did not converge to an integer, "
-                f"got {integral:.4f} with n_points={n_points}"
+                f"The linking number {linking_number:.4f} is not an integer. The "
+                f"polygons are probably not closed or they intersect."
             )
 
-        # If we did not find an integer, double the number of quadrature points
-        return self.compute_linking_number(U, P, n_points=2 * n_points)
+        return int(rounded_int)
 
     def find_relevant_cycles(
         self, U_list: list[np.ndarray], P_list: list[np.ndarray]
@@ -729,7 +718,7 @@ class Poincare:
 
         for i in range(n_cycles):
             for j in range(n_cycles):
-                G[i, j] = self.compute_linking_number(U_list[i], P_list[j], n_points=2)
+                G[i, j] = self.compute_linking_number(U_list[i], P_list[j])
 
         return self.integer_null_space(G)
 
