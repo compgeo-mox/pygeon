@@ -40,7 +40,6 @@ SRC_WITHOUT_TESTS = {
     "numerics/restrictions.py",
     "utils/common_constants.py",
     "utils/set_membership.py",
-    "utils/sort_points.py",
 }
 
 
