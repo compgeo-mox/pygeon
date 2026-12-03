@@ -11,7 +11,6 @@ def test_matrix_constants(unit_poly_sd):
 
 
 def check_broken_grad_of_linears(sd: pg.Grid) -> None:
-    # TODO: This is a consistency test
     discr = pg.MatPwMConstants()
     vlag = pg.VecVLagrange1()
 
@@ -28,7 +27,8 @@ def check_broken_grad_of_linears(sd: pg.Grid) -> None:
     P = sd.rotation_matrix.T @ sd.rotation_matrix
 
     known = np.repeat((P @ grad @ P).ravel(), sd.num_cells)
-    assert np.allclose(vals, known)
+    err = np.abs(vals - known).max()
+    assert np.allclose(vals, known), f"Broken gradient differs from P grad P by {err}"
 
 
 def test_broken_grad_of_linears(unit_cart_sd):
