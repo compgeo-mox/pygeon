@@ -23,10 +23,10 @@ class Discretization(abc.ABC):
     tensor_order: int
     """Tensor order of the basis functions"""
 
-    dims: tuple[int, ...] = (1, 2, 3)
+    dims: tuple[int, ...]
     """
-    Dimensions of the grids on which the discretization is defined: its dofs, mass and
-    differential matrices, interpolation and evaluation at the cell centers. Some
+    Dimensions of the grids on which the discretization is defined, for its dofs, mass
+    and differential matrices, interpolation and evaluation at the cell centers. Some
     methods may support fewer dimensions.
     """
 

@@ -422,6 +422,9 @@ class PwLinears(PwPolynomials):
     poly_order = 1
     """Polynomial degree of the basis functions"""
 
+    dims = (1, 2, 3)
+    """Dimensions of the grids on which the discretization is defined"""
+
     def assemble_local_mass(self, dim: int) -> np.ndarray:
         r"""
         Computes the local mass matrix :math:`(\varphi_i, \varphi_j)` for
@@ -617,6 +620,9 @@ class PwQuadratics(PwPolynomials):
 
     poly_order = 2
     """Polynomial degree of the basis functions"""
+
+    dims = (1, 2, 3)
+    """Dimensions of the grids on which the discretization is defined"""
 
     def num_edges_per_cell(self, dim: int) -> int:
         """

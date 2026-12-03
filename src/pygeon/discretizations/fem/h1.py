@@ -18,9 +18,6 @@ class Lagrange(pg.Discretization):
     tensor_order = pg.SCALAR
     """Scalar-valued discretization"""
 
-    dims = (0, 1, 2, 3)
-    """Dimensions of the grids on which the discretization is defined"""
-
     def assemble_grad_grad_matrix(
         self, sd: pg.Grid, data: dict | None = None
     ) -> sps.csc_array:
@@ -144,6 +141,9 @@ class Lagrange1(Lagrange):
 
     poly_order = 1
     """Polynomial degree of the basis functions"""
+
+    dims = (0, 1, 2, 3)
+    """Dimensions of the grids on which the discretization is defined"""
 
     def ndof_per_entity(self, dim: int) -> np.ndarray:
         """
@@ -301,6 +301,9 @@ class Lagrange2(Lagrange):
 
     poly_order = 2
     """Polynomial degree of the basis functions"""
+
+    dims = (0, 1, 2, 3)
+    """Dimensions of the grids on which the discretization is defined"""
 
     def ndof_per_entity(self, dim: int) -> np.ndarray:
         """
