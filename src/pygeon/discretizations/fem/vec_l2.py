@@ -125,31 +125,25 @@ class VecPwPolynomials(pg.VecDiscretization):
 
         return sps.block_array(bmat).tocsc()
 
-    def local_dofs_of_cell(
-        self, sd: pg.Grid, c: int, ambient_dim: int = -1
-    ) -> np.ndarray:
+    def local_dofs_of_cell(self, sd: pg.Grid, c: int) -> np.ndarray:
         """
-        Compute the local degrees of freedom (DOFs) indices for a cell.
+        Compute the local degrees of freedom (DOFs) indices for a cell, with the
+        components in the plane or the line of the grid.
 
         Args:
             sd (pg.Grid): The grid.
             c (int): The index of the cell for which the local DOFs are to be computed.
-            ambient_dim (int): The number of vector components. Defaults to -1, which
-                stands for the dimension of the grid (``sd.dim``).
 
         Returns:
             np.ndarray: An array containing the local DOFs of the specified cell,
             adjusted for the vector-valued nature of the discretization.
         """
-        if ambient_dim == -1:
-            ambient_dim = sd.dim
-
         n_base = self.base_discr.ndof(sd)
 
         dof_base = self.base_discr.local_dofs_of_cell(sd, c)
-        shift = np.repeat(n_base * np.arange(ambient_dim), dof_base.size)
+        shift = np.repeat(n_base * np.arange(sd.dim), dof_base.size)
 
-        dof_base = np.tile(dof_base, ambient_dim)
+        dof_base = np.tile(dof_base, sd.dim)
 
         return dof_base + shift
 

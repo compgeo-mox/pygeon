@@ -7,53 +7,66 @@ import scipy.sparse as sps
 import pygeon as pg
 
 
-def test_simple_voronoi_grid():
-    seed = 0
-    sd = pg.VoronoiGrid(8, seed=seed)
+@pytest.fixture(scope="module")
+def fine_sd_3d() -> pg.Grid:
+    """
+    Unstructured tetrahedral grid of the unit cube, fine enough that its dual grid
+    needs ghost seeds beyond the opposite nodes of the boundary faces.
+    """
+    sd = pg.unit_grid(3, 0.125, as_mdg=False)
+    sd.compute_geometry()
+    return sd
+
+
+def test_reference_grid():
+    sd = pg.VoronoiGrid(8, seed=0)
     sd.compute_geometry()
 
     # fmt: off
     sd_nodes = np.array([
-	[ 6.62130112e-01,  4.10152948e-01,  4.95728831e-01,
-		7.67887542e-01,  5.23934774e-01,  3.53342180e-01,
-		5.70451037e-01,  0.00000000e+00,  0.00000000e+00,
-		6.67482256e-01, -6.34121216e-17,  1.00000000e+00,
-		1.00000000e+00,  1.00000000e+00,  1.00000000e+00,
-		6.19064968e-01, -1.92844452e-17,  1.00000000e+00],
-	[ 1.51048971e-01,  3.18966538e-01,  2.98912438e-01,
-		6.17573336e-01,  6.71296377e-01,  8.07895678e-01,
-		8.76019152e-01,  3.07468908e-01,  9.19679841e-01,
-		0.00000000e+00,  0.00000000e+00,  3.52398389e-01,
-		7.37627116e-01,  6.81488414e-01,  0.00000000e+00,
-		1.00000000e+00,  1.00000000e+00,  1.00000000e+00],
-	[ 0.00000000e+00,  0.00000000e+00,  0.00000000e+00,
-		0.00000000e+00,  0.00000000e+00,  0.00000000e+00,
-		0.00000000e+00,  0.00000000e+00,  0.00000000e+00,
-		0.00000000e+00,  0.00000000e+00,  0.00000000e+00,
-		0.00000000e+00,  0.00000000e+00,  0.00000000e+00,
-		0.00000000e+00,  0.00000000e+00,  0.00000000e+00]])
+        [ 0.00000000e+00,  1.11022302e-16,  3.53342180e-01,  1.00000000e+00,
+          1.00000000e+00,  1.00000000e+00,  7.67887542e-01,  5.23934774e-01,
+          5.70451037e-01,  1.00000000e+00,  6.19064968e-01,  1.00000000e+00,
+          6.62130112e-01,  4.95728831e-01,  4.10152948e-01,  0.00000000e+00,
+          6.67482256e-01,  0.00000000e+00],
+        [ 1.00000000e+00,  9.19679841e-01,  8.07895678e-01,  6.81488414e-01,
+          0.00000000e+00,  3.52398389e-01,  6.17573336e-01,  6.71296377e-01,
+          8.76019152e-01,  1.00000000e+00,  1.00000000e+00,  7.37627116e-01,
+          1.51048971e-01,  2.98912438e-01,  3.18966538e-01,  1.38777878e-17,
+          5.55111512e-17,  3.07468908e-01],
+        [ 0.00000000e+00,  0.00000000e+00,  0.00000000e+00,  0.00000000e+00,
+          0.00000000e+00,  0.00000000e+00,  0.00000000e+00,  0.00000000e+00,
+          0.00000000e+00,  0.00000000e+00,  0.00000000e+00,  0.00000000e+00,
+          0.00000000e+00,  0.00000000e+00,  0.00000000e+00,  0.00000000e+00,
+          0.00000000e+00,  0.00000000e+00],
+    ])
 
-    sd_face_nodes_indptr = np.array(
-	[ 0,  2,  4,  6,  8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32,
-	34, 36, 38, 40, 42, 44, 46, 48, 50])
+    sd_face_nodes_indptr = np.array([
+         0,  2,  4,  6,  8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32,
+        34, 36, 38, 40, 42, 44, 46, 48, 50,
+    ])
 
-    sd_face_nodes_indices = np.array(
-	[ 0,  2,  1,  2,  3,  4,  4,  5,  5,  6,  2,  3,  1,  4,  7,  8,  1,
-	7,  5,  8,  9, 10,  0,  9,  7, 10, 12, 13, 11, 13, 11, 14,  0, 11,
-	6, 12,  3, 13,  9, 14, 15, 16, 15, 17,  6, 15,  8, 16, 12, 17])
+    sd_face_nodes_indices = np.array([
+         0,  1,  4,  5,  3,  5,  9, 10,  8, 10,  8, 11,  9, 11,  1,  2,  0,
+        10,  2,  8,  2,  7,  3,  6,  3, 11,  6,  7, 12, 16, 12, 13, 15, 16,
+        13, 14, 14, 17, 15, 17,  4, 16,  5, 12,  6, 13,  7, 14,  1, 17,
+    ])
 
-    sd_cell_faces_data = np.array(
-	[ 1,  1,  1, -1,  1,  1, -1, -1,  1,  1, -1,  1, -1, -1,  1, -1, -1,
-	-1, -1, -1,  1, -1, -1,  1,  1, -1,  1, -1, -1,  1,  1, -1,  1,  1,
-	-1,  1, -1, -1,  1])
+    sd_cell_faces_data = np.array([
+         1,  1,  1, -1,  1, -1,  1, -1, -1,  1, -1, -1,  1, -1,  1, -1,  1,
+        -1, -1,  1, -1, -1, -1, -1,  1,  1, -1,  1, -1, -1,  1,  1,  1,  1,
+        -1,  1,  1, -1,  1,
+    ])
 
+    sd_cell_faces_indptr = np.array([
+         0,  5, 10, 16, 20, 25, 29, 35, 39,
+    ])
 
-    sd_cell_faces_indptr = np.array([ 0,  4,  9, 15, 21, 26, 30, 35, 39])
-
-    sd_cell_faces_indices = np.array(
-	[ 1,  2,  5,  6,  3,  6,  7,  8,  9,  0,  1,  8, 10, 11, 12,  2,  3,
-	4, 13, 17, 18,  0,  5, 14, 16, 18, 11, 15, 16, 19,  4,  9, 20, 22,
-	23, 17, 21, 22, 24])
+    sd_cell_faces_indices = np.array([
+         0,  4,  7,  8,  9,  2, 11, 15, 21, 22,  5,  9, 10, 11, 12, 13, 13,
+        17, 22, 23,  7, 10, 18, 23, 24,  3,  4,  5,  6, 14, 15, 16, 17, 18,
+        19,  1, 14, 20, 21,
+    ])
 
     # fmt: on
     sd_face_nodes = sps.csc_array(
@@ -77,12 +90,112 @@ def test_simple_voronoi_grid():
     assert np.allclose((sd.cell_faces - sd_cell_faces).data, 0)
 
 
-def test_out_of_bounds():
+def test_seeds_out_of_bounds():
     vrt = np.zeros((3, 3))
     vrt[:2] = -1
 
-    with pytest.raises(AssertionError):
+    with pytest.raises(ValueError):
         pg.VoronoiGrid(3, vrt)
+
+
+def test_bdry_seeds_match_cells():
+    # Seeds on the boundary are handled by levelset remeshing, which renumbers the
+    # cells, so the seeds have to be reordered to keep cell j generated by seed j
+    rng = np.random.default_rng(1)
+    bdry_pts = np.array(
+        [
+            [0, 1, 1, 0, 0.5, 0, 1, 0.3],
+            [0, 0, 1, 1, 0, 0.5, 0.7, 1],
+        ]
+    )
+    vrt = np.hstack((rng.random((2, 20)), bdry_pts))
+
+    sd = pg.VoronoiGrid(vrt=vrt)
+    sd.compute_geometry()
+
+    # The seed of each cell is closer to its centroid than half the cell diameter
+    dist = np.linalg.norm(sd.cell_centers - sd.seeds, axis=0)
+    assert np.all(dist < sd.cell_diameters() / 2)
+
+
+def test_topology_wrong_dim():
+    # The topology is only defined in 2D and 3D
+    sd = pg.VoronoiGrid(8)
+    sd.dim = 1
+
+    with pytest.raises(ValueError):
+        sd.compute_face_nodes(sd.nodes, [], np.zeros((1, 0)))
+    with pytest.raises(ValueError):
+        sd.compute_cell_faces(sd.nodes, np.zeros((0, 2), dtype=int), np.zeros((1, 0)))
+
+
+def test_dual_covers_domain(unit_sd):
+    if unit_sd.dim == 1 or np.all(unit_sd.tags["domain_boundary_nodes"]):
+        pytest.skip("The dual grid needs at least 2D and an internal node")
+
+    dual_sd = pg.DualVoronoiGrid(unit_sd)
+    dual_sd.compute_geometry()
+
+    # There is one cell for each internal node of sd
+    assert dual_sd.num_cells == np.sum(~unit_sd.tags["domain_boundary_nodes"])
+
+    # The cells fill the unit square or cube exactly, without crossing its boundary
+    dim = unit_sd.dim
+    assert np.isclose(dual_sd.cell_volumes.sum(), 1, rtol=1e-12)
+    assert np.all(dual_sd.nodes[:dim] > -1e-12)
+    assert np.all(dual_sd.nodes[:dim] < 1 + 1e-12)
+
+
+def test_dual_faces_orthogonal(fine_sd_3d):
+    dual_sd = pg.DualVoronoiGrid(fine_sd_3d)
+    dual_sd.compute_geometry()
+
+    # For an internal face, the signed sum over its two cells is the vector between
+    # their seeds
+    internal = ~dual_sd.tags["domain_boundary_faces"]
+    seed_diff = (dual_sd.seeds @ dual_sd.cell_faces.T)[:, internal]
+    unit_normals = dual_sd.face_normals[:, internal] / dual_sd.face_areas[internal]
+
+    # The face is orthogonal to the segment between its seeds, as TPFA requires
+    cross = np.cross(unit_normals, seed_diff, axis=0)
+    assert np.allclose(cross, 0)
+
+
+def test_dual_not_convex(concave_quad):
+    with pytest.raises(ValueError):
+        pg.DualVoronoiGrid(concave_quad)
+
+
+def test_dual_correction_loop(fine_sd_3d):
+    # This grid needs a second Voronoi diagram to bound all cells
+    with pytest.raises(RuntimeError):
+        pg.DualVoronoiGrid(fine_sd_3d, max_iter=1)
+
+    # With the second Voronoi diagram, the cells fill the unit cube exactly
+    dual_sd = pg.DualVoronoiGrid(fine_sd_3d)
+    dual_sd.compute_geometry()
+
+    assert np.isclose(dual_sd.cell_volumes.sum(), 1, rtol=1e-12)
+    assert np.all(dual_sd.nodes > -1e-12)
+    assert np.all(dual_sd.nodes < 1 + 1e-12)
+
+
+def test_dual_tilted_shifted(tilted_sd):
+    if tilted_sd.dim != 2:
+        pytest.skip("The check on the plane of the grid is for 2D grids")
+
+    # Translate the tilted grid, so that its plane does not pass through the origin
+    sd = tilted_sd.copy(keep_history=False)
+    sd.nodes = sd.nodes + np.array([[0.3], [-1.2], [2.0]])
+    sd.compute_geometry()
+
+    dual_sd = pg.DualVoronoiGrid(sd)
+    dual_sd.compute_geometry()
+
+    # The dual nodes lie in the plane of sd and the cells cover sd
+    normal = np.cross(*sd.rotation_matrix)
+    assert np.allclose(normal @ dual_sd.nodes, normal @ sd.nodes[:, 0])
+    assert np.isclose(dual_sd.cell_volumes.sum(), sd.cell_volumes.sum())
 
 
 def test_missing_seed_points():

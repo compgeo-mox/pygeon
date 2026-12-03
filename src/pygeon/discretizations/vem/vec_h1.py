@@ -173,10 +173,11 @@ class VecVLagrange1(pg.VecDiscretization):
         dim2 = np.square(sd.dim)
         # construct the symmetrization matrix
         sym = np.eye(dim2)
-        if sd.dim == 2:
-            sym[np.ix_([1, 2], [1, 2])] = 0.5
-        else:
-            raise ValueError("Grid dimension should be 2.")
+        match sd.dim:
+            case 2:
+                sym[np.ix_([1, 2], [1, 2])] = 0.5
+            case _:
+                raise ValueError("Grid dimension should be 2.")
 
         # shift to comply with the ordering convention of (x, y, z) components
         shift = np.atleast_2d(np.arange(sd.dim)).T * sd.num_nodes

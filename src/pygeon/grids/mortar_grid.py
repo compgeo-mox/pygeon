@@ -57,12 +57,13 @@ class MortarGrid(pp.MortarGrid):
         ridge_peaks = sps.lil_array((sd_up.num_peaks, sd_down.num_ridges), dtype=int)
 
         # Find information about the two-dimensional grid
-        if self.dim == 1:
-            R = sd_up.rotation_matrix
-            rot = R.T @ np.array([[0.0, -1.0], [1.0, 0.0]]) @ R
-        else:  # self.dim == 2
-            R = sd_down.rotation_matrix
-            normal_to_sd_down = np.cross(R[0], R[1])
+        match self.dim:
+            case 1:
+                R = sd_up.rotation_matrix
+                rot = R.T @ np.array([[0.0, -1.0], [1.0, 0.0]]) @ R
+            case 2:
+                R = sd_down.rotation_matrix
+                normal_to_sd_down = np.cross(R[0], R[1])
 
         # Pre-computations to remove unnecessary recomputation.
         cf_csr = sd_up.cell_faces.tocsr()
@@ -86,10 +87,11 @@ class MortarGrid(pp.MortarGrid):
 
             # Swap ridges around so they match with lower-dim faces
             face_xyz = sd_down.face_centers[:, faces_down]
-            if self.dim == 1:
-                ridge_xyz = sd_up.nodes[:, ridges_up]
-            else:  # self.dim == 2
-                ridge_xyz = sd_up.nodes @ abs(sd_up.ridge_peaks[:, ridges_up]) / 2
+            match self.dim:
+                case 1:
+                    ridge_xyz = sd_up.nodes[:, ridges_up]
+                case 2:
+                    ridge_xyz = sd_up.nodes @ abs(sd_up.ridge_peaks[:, ridges_up]) / 2
 
             ridges_up = ridges_up[match_coordinates(face_xyz, ridge_xyz)]
 
@@ -123,29 +125,30 @@ class MortarGrid(pp.MortarGrid):
             normal_down = sd_down.face_normals[:, faces_down]
 
             # Identify orientation
-            if self.dim == 1:
-                # we say that orientations align if the rotated mortar
-                # normal corresponds to the normal of the
-                # lower-dimensional face
-                orientations_fr = np.dot(rot @ normal_up, normal_down)
+            match self.dim:
+                case 1:
+                    # we say that orientations align if the rotated mortar
+                    # normal corresponds to the normal of the
+                    # lower-dimensional face
+                    orientations_fr = np.dot(rot @ normal_up, normal_down)
 
-            else:  # self.dim == 2
-                # we say that orientations align if the cross product
-                # between the ridge tangent and the mortar normal corresponds
-                # to the normal of the lower-dimensional face
-                tangents = sd_up.edge_tangents[:, ridges_up]
-                products = np.cross(tangents, normal_up, axisa=0, axisc=0)
-                orientations_fr = [
-                    np.dot(products[:, i], normal_down[:, i])
-                    for i in np.arange(np.size(tangents, 1))
-                ]
+                case 2:
+                    # we say that orientations align if the cross product
+                    # between the ridge tangent and the mortar normal corresponds
+                    # to the normal of the lower-dimensional face
+                    tangents = sd_up.edge_tangents[:, ridges_up]
+                    products = np.cross(tangents, normal_up, axisa=0, axisc=0)
+                    orientations_fr = [
+                        np.dot(products[:, i], normal_down[:, i])
+                        for i in np.arange(np.size(tangents, 1))
+                    ]
 
-                # The (virtual) line connecting the low-dim ridge to
-                # the high-dim is oriented according to the normal to the fracture plane
-                orientations_rp = np.full(
-                    peaks_up.shape, -np.dot(normal_up, normal_to_sd_down)
-                )
-                ridge_peaks[peaks_up, ridges_down] += np.sign(orientations_rp)
+                    # The (virtual) line connecting the low-dim ridge to the high-dim
+                    # is oriented according to the normal to the fracture plane
+                    orientations_rp = np.full(
+                        peaks_up.shape, -np.dot(normal_up, normal_to_sd_down)
+                    )
+                    ridge_peaks[peaks_up, ridges_down] += np.sign(orientations_rp)
 
             face_ridges[ridges_up, faces_down] += np.sign(orientations_fr)
 

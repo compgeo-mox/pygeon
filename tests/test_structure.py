@@ -17,9 +17,9 @@ them: the patch tests check the exactness of the discretizations where it is
 expected, the tutorials run the notebooks.
 
 The check goes both ways: every source file must have its tests, and every test file
-must mirror a source file. The files that do not follow the rule yet are listed below
-as exceptions. The lists can only shrink: when a file starts following the rule, the
-check fails until it is removed from its list, so that no exception is left behind.
+must mirror a source file. The source files without tests yet are listed below as
+exceptions. The list can only shrink: when a file gets its tests, the check fails
+until it is removed from the list, so that no exception is left behind.
 """
 
 from pathlib import Path
@@ -31,11 +31,6 @@ TESTS = Path(__file__).parent / "pygeon"
 # Exceptions: the source files without tests at the mirrored path, relative to
 # src/pygeon. See #356 for the plan to remove them
 SRC_WITHOUT_TESTS = {
-    # Tested in files named otherwise, which #358 and #359 rename
-    "discretizations/mat_discretization.py",
-    "grids/einstein.py",
-    "grids/levelset_remesh.py",
-    "grids/octagon.py",
     # Without tests of their own, covered by the tests of other files. Their tests are
     # to be added after the restructuring
     "discretizations/fem/symmat_l2.py",
@@ -46,20 +41,6 @@ SRC_WITHOUT_TESTS = {
     "numerics/restrictions.py",
     "utils/common_constants.py",
     "utils/set_membership.py",
-    "utils/sort_points.py",
-}
-
-# Exceptions: the test files that mirror no source file, relative to tests/pygeon. They
-# test the source files listed above as named otherwise, and #358 and #359 rename them
-TESTS_WITHOUT_SRC = {
-    "discretizations/test_matdiscretization.py",
-    "grids/test_einstein_grid.py",
-    "grids/test_grid_edge_tangents.py",
-    "grids/test_grid_ridges.py",
-    "grids/test_levelset.py",
-    "grids/test_octagon_grid.py",
-    "grids/test_opposite_node.py",
-    "grids/test_subvolumes.py",
 }
 
 
@@ -134,13 +115,6 @@ def test_tests_have_sources():
         if mirrored_source(f) is None
     }
 
-    # They must be exactly the exceptions: a new test file that mirrors no source file
-    # makes the check fail, and so does an exception that now mirrors one, e.g. after a
-    # rename, which must be removed from the list
-    new_unmirrored = sorted(unmirrored - TESTS_WITHOUT_SRC)
-    old_exceptions = sorted(TESTS_WITHOUT_SRC - unmirrored)
-    assert unmirrored == TESTS_WITHOUT_SRC, (
-        f"Test files that mirror no source file: {new_unmirrored}. "
-        "Exceptions that now mirror a source file, to remove from TESTS_WITHOUT_SRC: "
-        f"{old_exceptions}"
+    assert not unmirrored, (
+        f"Test files that mirror no source file: {sorted(unmirrored)}"
     )

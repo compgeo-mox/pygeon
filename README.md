@@ -48,5 +48,10 @@ See the [tutorials](https://github.com/compgeo-mox/pygeon/tree/main/tutorials).
 ## Papers
 For a list of papers that use PyGeoN see [papers](https://pygeon-docs.readthedocs.io/en/latest/papers.html).
 
+## Use of AI tools
+Since September 2026, PyGeoN is developed also with the help of AI coding assistants.
+Whoever contributes remains responsible for every change. See
+[CONTRIBUTING.md](./CONTRIBUTING.md).
+
 ## License
 See [license](./LICENSE.md).

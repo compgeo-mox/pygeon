@@ -74,7 +74,7 @@ class VLagrange1(pg.VDiscretization, pg.Lagrange1):
 
         return G_tilde + P_0
 
-    def assemble_proj_rhs(self, sd: pg.Grid) -> sps.sparray:
+    def assemble_proj_rhs(self, sd: pg.Grid) -> sps.csc_array:
         """
         Returns the matrix B from the Hitchhiker's (3.14), which forms the right-hand
         side of the L2 projection problem.
@@ -83,7 +83,7 @@ class VLagrange1(pg.VDiscretization, pg.Lagrange1):
             sd (pg.Grid): The grid.
 
         Returns:
-            sps.sparray: The right-hand side B.
+            sps.csc_array: The right-hand side B.
         """
 
         # First the projection onto the constants
@@ -147,7 +147,7 @@ class VLagrange1(pg.VDiscretization, pg.Lagrange1):
         P1_phi = sps.vstack([sps.csc_array((row, (cells, nodes))) for row in vals])
 
         # Combine with the constant projection.
-        return sps.vstack((P0_phi, P1_phi))
+        return sps.vstack((P0_phi, P1_phi)).tocsc()
 
     def assemble_dofs_of_monomials(self, sd: pg.Grid) -> sps.csc_array:
         """
@@ -158,7 +158,8 @@ class VLagrange1(pg.VDiscretization, pg.Lagrange1):
             sd (pg.Grid): The grid.
 
         Returns:
-            sps.csc_array: The matrix D.
+            sps.csc_array: The matrix D, with a row for each cell-node pair and a
+            column for each monomial.
         """
 
         # We need to evaluate the monomials at the nodes. However, some cells share a
@@ -184,17 +185,18 @@ class VLagrange1(pg.VDiscretization, pg.Lagrange1):
 
     def assemble_stabilization(
         self, sd: pg.Grid, cell_weights: np.ndarray
-    ) -> sps.sparray:
+    ) -> sps.csc_array:
         """
         Returns the stabilization term :math:`S` that measures the discrepancy between
         the basis function and its projection onto the monomials. This is computed by
-        evaluating the original degree of freedoms for the monomial projections.
+        evaluating the original degrees of freedom for the monomial projections.
 
         Args:
             sd (pg.Grid): The grid.
+            cell_weights (np.ndarray): The scaling of the stabilization on each cell.
 
         Returns:
-            sps.sparray: The stabilization matrix S.
+            sps.csc_array: The stabilization matrix S.
         """
 
         D = self.assemble_dofs_of_monomials(sd)
@@ -209,7 +211,9 @@ class VLagrange1(pg.VDiscretization, pg.Lagrange1):
         # pairs. These can be compared with the output from Pi.
         Id = sps.csc_array((np.ones_like(nodes), (np.arange(nodes.size), nodes)))
 
-        return (Id - Pi).T @ sps.diags_array(cell_weights[cells]) @ (Id - Pi)
+        S = (Id - Pi).T @ sps.diags_array(cell_weights[cells]) @ (Id - Pi)
+
+        return S.tocsc()
 
     def assemble_stiff_matrix(
         self, sd: pg.Grid, data: dict | None = None

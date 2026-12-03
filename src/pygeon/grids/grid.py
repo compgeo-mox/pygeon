@@ -90,12 +90,13 @@ class Grid(pp.Grid):
         - tags['tip_ridges']: tags for entities at fracture tips
         - tags['tip_peaks']: tags for entities at fracture tips
         """
-        if self.dim == 3:
-            self._compute_ridges_3d()
-        elif self.dim == 2:
-            self._compute_ridges_2d()
-        else:  # The grid is of dimension 0 or 1.
-            self._compute_ridges_01d()
+        match self.dim:
+            case 3:
+                self._compute_ridges_3d()
+            case 2:
+                self._compute_ridges_2d()
+            case 0 | 1:
+                self._compute_ridges_01d()
 
         self.tag_ridges()
 
@@ -199,10 +200,11 @@ class Grid(pp.Grid):
         self.tags["tip_peaks"] = np.zeros(self.num_peaks, dtype=bool)
         fr_bool = self.face_ridges.astype("bool")
 
-        if self.dim == 2:
-            self.tags["tip_ridges"] = fr_bool @ self.tags["tip_faces"]
-        else:
-            self.tags["tip_ridges"] = np.zeros(self.num_ridges, dtype=bool)
+        match self.dim:
+            case 2:
+                self.tags["tip_ridges"] = fr_bool @ self.tags["tip_faces"]
+            case 0 | 1 | 3:
+                self.tags["tip_ridges"] = np.zeros(self.num_ridges, dtype=bool)
 
         bd_ridges = fr_bool @ self.tags["domain_boundary_faces"]
         self.tags["domain_boundary_ridges"] = bd_ridges.astype(bool)
@@ -260,22 +262,23 @@ class Grid(pp.Grid):
         # Get the face-cell connectivity.
         faces, cells, orient = sps.find(self.cell_faces)
 
-        if self.dim == 1:
-            # There are no ridges in 1D so we provide a default value of zero.
-            ridges = np.zeros_like(faces)
-        else:  # dim > 1
-            # We expand the (cell, face) pairs to (cell, face, ridge) triplets. For each
-            # face in the pair-ordering, we look up its ridges in the array sub.
-            sub = self.face_ridges[:, faces]
+        match self.dim:
+            case 1:
+                # There are no ridges in 1D so we provide a default value of zero.
+                ridges = np.zeros_like(faces)
+            case 2 | 3:
+                # We expand the (cell, face) pairs to (cell, face, ridge) triplets. For
+                # each face in the pair-ordering, we look up its ridges in sub.
+                sub = self.face_ridges[:, faces]
 
-            # The ridges are given in the rows, and the columns correspond to the
-            # indices of the (cell, face) pairs.
-            ridges, pair_ind, fr_orient = sps.find(sub)
+                # The ridges are given in the rows, and the columns correspond to the
+                # indices of the (cell, face) pairs.
+                ridges, pair_ind, fr_orient = sps.find(sub)
 
-            # Expand the arrays using the pair indices.
-            cells = cells[pair_ind]
-            faces = faces[pair_ind]
-            orient = orient[pair_ind]
+                # Expand the arrays using the pair indices.
+                cells = cells[pair_ind]
+                faces = faces[pair_ind]
+                orient = orient[pair_ind]
 
         triplets = np.vstack([cells, faces, ridges])
 
@@ -377,10 +380,11 @@ class Grid(pp.Grid):
         Computes and stores the typical
         mesh size as the mean of the edge lengths.
         """
-        if self.dim == 0:
-            self.mesh_size = 0.0
-        else:
-            self.mesh_size = float(np.mean(self.edge_lengths))
+        match self.dim:
+            case 0:
+                self.mesh_size = 0.0
+            case 1 | 2 | 3:
+                self.mesh_size = float(np.mean(self.edge_lengths))
 
     def compute_rotation_matrix(self) -> None:
         """
