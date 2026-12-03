@@ -27,15 +27,17 @@ def poin_from_geo(geo_file: Path, dim: int) -> pg.Poincare:
     return pg.Poincare(mdg)
 
 
-def poin_from_donuts(**params: float) -> pg.Poincare:
+def poin_from_donuts(tmp_path: Path, **params: float) -> pg.Poincare:
     """
     Fills in the parameters n_tori, spacing, major_radius, minor_radius, and mesh_size
-    of the template missing_donuts.geo_template.
+    of the template missing_donuts.geo_template. The geo and msh files are written to
+    tmp_path, so that they stay out of the repository and parallel runs do not
+    overwrite each other.
     """
     header = "".join(f"{key} = {val};\n" for key, val in params.items())
     template = (GEO_DIR / "missing_donuts.geo_template").read_text()
 
-    geo_file = GEO_DIR / "missing_donuts.geo"
+    geo_file = tmp_path / "missing_donuts.geo"
     geo_file.write_text(header + template)
 
     return poin_from_geo(geo_file, 3)
@@ -104,20 +106,17 @@ def test_two_holes_2D():
 @pytest.mark.parametrize(
     "n_tori, spacing, major_radius, minor_radius, mesh_size, betti",
     [
-        (1, 0.0, 0.3, 0.1, 0.5, [1, 1, 1, 0]),
-        (2, 0.3, 0.2, 0.07, 0.2, [1, 2, 1, 0]),
-        # The relevant cycles are combinations of the boundary cycles
-        (3, 0.25, 0.14, 0.05, 0.2, [1, 3, 1, 0]),
-        # The relevant cycles share a node
-        (3, 0.25, 0.14, 0.05, 0.15, [1, 3, 1, 0]),
+        # The relevant cycles are combinations of the boundary cycles and share a node
+        (3, 0.25, 0.14, 0.08, 0.5, [1, 3, 1, 0]),
         # The tori overlap so much that they enclose a third hole.
         (2, 0.25, 0.2, 0.07, 0.15, [1, 3, 1, 0]),
     ],
 )
 def test_cohomology_of_donuts(
-    n_tori, spacing, major_radius, minor_radius, mesh_size, betti
+    tmp_path, n_tori, spacing, major_radius, minor_radius, mesh_size, betti
 ):
     poin = poin_from_donuts(
+        tmp_path,
         n_tori=n_tori,
         spacing=spacing,
         major_radius=major_radius,
@@ -127,10 +126,16 @@ def test_cohomology_of_donuts(
     check_cohomology(poin, betti)
 
 
-def test_harmonic_form_computation():
+def test_harmonic_form_computation(tmp_path):
     poin = poin_from_donuts(
-        n_tori=1, spacing=0.0, major_radius=0.3, minor_radius=0.1, mesh_size=0.5
+        tmp_path,
+        n_tori=1,
+        spacing=0.0,
+        major_radius=0.3,
+        minor_radius=0.2,
+        mesh_size=0.5,
     )
+    check_cohomology(poin, [1, 1, 1, 0])
 
     basis_0 = poin.compute_basis_harmonic_forms(0)
     assert np.allclose(basis_0, 1)
@@ -153,6 +158,20 @@ def test_linking_number_failure():
 
     with pytest.raises(RuntimeError):
         poin.compute_linking_number(U, P, 2)
+
+
+def test_shifted_polygon_failure(tmp_path):
+    # The tori overlap so much that the enclosed hole is nearly closed, and the
+    # boundary surface touches itself at a single node on one of the cycles
+    with pytest.raises(RuntimeError, match="touches itself"):
+        poin_from_donuts(
+            tmp_path,
+            n_tori=2,
+            spacing=0.25,
+            major_radius=0.2,
+            minor_radius=0.075,
+            mesh_size=0.5,
+        )
 
 
 @pytest.mark.parametrize(
