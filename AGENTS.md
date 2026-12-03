@@ -49,6 +49,12 @@ Run them locally before pushing: do not use the CI as the test runner. Line leng
 ## Code
 
 - Keep it minimal: no options, parameters or abstractions that are not needed.
+- Write code that a programmer with good, not expert, knowledge of Python, NumPy and
+  SciPy can follow: clear names, intermediate variables with a comment on what each
+  vectorized step computes, and no compact one-liners that chain several operations.
+  Keep it as efficient as possible: readability does not justify a loop over the
+  entities of a grid, and efficiency does not justify unreadable code when a clear
+  version is as fast.
 - Fix bugs at their root cause. Report the bugs found outside the scope of a change,
   and open an issue for each one that is not fixed.
 - Type hints on all function signatures, for the parameters and the return types.
@@ -61,7 +67,9 @@ Run them locally before pushing: do not use the CI as the test runner. Line leng
   NumPy and SciPy.
 - Sparse matrices as `sps.csc_array`/`sps.csr_array`, not `*_matrix`. The indices of
   their entries come from `sps.find(A)`, not `A.nonzero()`.
-- Checks on the dimension use `match sd.dim:` with a `case _:` fallback, not `if`/`else`.
+- Checks on the dimension use `match sd.dim:`, not `if`/`else`, with the dimensions
+  listed in each case, e.g. `case 0 | 1:`. A `case _:` raises an error, only where the
+  dimension can be invalid, e.g. when it is an input.
 - The topological maps of a grid (`cell_faces`, `face_ridges`, `ridge_peaks`,
   `edge_nodes`) are sorted in `compute_geometry`: the order of their indices may define
   the order of local entities and dofs. `face_nodes` is not sorted, since its order
