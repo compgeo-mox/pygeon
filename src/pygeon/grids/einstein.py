@@ -47,33 +47,14 @@ import pygeon as pg
 # Height of the equilateral triangles of side one of the hexagonal lattice
 HALF_SQRT3 = np.sqrt(3) / 2
 
+# The map from the coordinates in the lattice basis (1, 0), (1/2, sqrt(3)/2) to the
+# Cartesian ones
+LATTICE = np.array([[1.0, 0.5], [0.0, HALF_SQRT3]])
 
-def _lattice_point(x: float, y: float) -> np.ndarray:
-    """The point x a + y b, with a = (1, 0) and b = (1/2, sqrt(3)/2)."""
-    return np.array([x + 0.5 * y, HALF_SQRT3 * y])
 
-
-# The vertices of the hat, counterclockwise
-HAT_OUTLINE = np.array(
-    [
-        _lattice_point(x, y)
-        for x, y in [
-            (0, 0),
-            (-1, -1),
-            (0, -2),
-            (2, -2),
-            (2, -1),
-            (4, -2),
-            (5, -1),
-            (4, 0),
-            (3, 0),
-            (2, 2),
-            (0, 3),
-            (0, 2),
-            (-1, 2),
-        ]
-    ]
-).T
+def _lattice_points(coords: list[tuple[int, int]]) -> list[np.ndarray]:
+    """The points with the given coordinates in the lattice basis."""
+    return list((LATTICE @ np.array(coords).T).T)
 
 
 def _affine(a: float, b: float, c: float, d: float, e: float, f: float) -> np.ndarray:
@@ -81,21 +62,15 @@ def _affine(a: float, b: float, c: float, d: float, e: float, f: float) -> np.nd
     return np.array([[a, b, c], [d, e, f], [0.0, 0.0, 1.0]])
 
 
-def _translation(shift: np.ndarray) -> np.ndarray:
-    """The translation by shift, as a 3 x 3 matrix."""
-    return _affine(1.0, 0.0, shift[0], 0.0, 1.0, shift[1])
-
-
-def _rotation(angle: float, center: np.ndarray) -> np.ndarray:
-    """The counterclockwise rotation by angle about center, as a 3 x 3 matrix."""
-    cos, sin = np.cos(angle), np.sin(angle)
-    rotation = _affine(cos, -sin, 0.0, sin, cos, 0.0)
-    return _translation(center) @ rotation @ _translation(-center)
-
-
 def _apply(transform: np.ndarray, point: np.ndarray) -> np.ndarray:
     """The image of the point under the affine map."""
     return transform[:2, :2] @ point + transform[:2, 2]
+
+
+def _rotate(point: np.ndarray, angle: float, center: np.ndarray) -> np.ndarray:
+    """The point rotated counterclockwise by angle about center."""
+    cos, sin = np.cos(angle), np.sin(angle)
+    return center + np.array([[cos, -sin], [sin, cos]]) @ (point - center)
 
 
 def _segment_map(p: np.ndarray, q: np.ndarray) -> np.ndarray:
@@ -111,127 +86,78 @@ def _match_segments(
     return _segment_map(p2, q2) @ np.linalg.inv(_segment_map(p1, q1))
 
 
-def _intersect_lines(
-    p1: np.ndarray, q1: np.ndarray, p2: np.ndarray, q2: np.ndarray
-) -> np.ndarray:
-    """The intersection of the line through p1 and q1 with the one through p2, q2."""
-    matrix = np.column_stack((q1 - p1, p2 - q2))
-    coeffs = np.linalg.solve(matrix, p2 - p1)
-    return p1 + coeffs[0] * (q1 - p1)
-
-
 class _MetaTile:
     """
-    A polygon made of hats or of smaller metatiles, each placed by an affine map.
+    A polygon made of smaller metatiles, each placed by an affine map, or a hat if it
+    has no children.
     """
 
     def __init__(self, outline: list[np.ndarray]) -> None:
-        """
-        Args:
-            outline (list[np.ndarray]): The vertices of the polygon.
-        """
         self.outline = outline
-        self.children: list[tuple[np.ndarray, "_MetaTile | None"]] = []
-
-    def add_child(self, transform: np.ndarray, tile: "_MetaTile | None") -> None:
-        """
-        Args:
-            transform (np.ndarray): The affine map that places the child.
-            tile (_MetaTile | None): The child, or None for a hat.
-        """
-        self.children.append((transform, tile))
+        self.children: list[tuple[np.ndarray, _MetaTile]] = []
 
     def child_vertex(self, child: int, vertex: int) -> np.ndarray:
         """The vertex of the outline of the child, placed in the metatile."""
         transform, tile = self.children[child]
-        assert tile is not None
-        return _apply(transform, tile.outline[vertex])
-
-    def recentre(self) -> None:
-        """Translate the metatile so that the mean of its vertices is the origin."""
-        center = np.mean(self.outline, axis=0)
-        self.outline = [vertex - center for vertex in self.outline]
-        shift = _translation(-center)
-        self.children = [(shift @ T, tile) for T, tile in self.children]
+        return _apply(transform, tile.outline[vertex % len(tile.outline)])
 
     def hat_transforms(self, transform: np.ndarray) -> list[np.ndarray]:
-        """
-        Args:
-            transform (np.ndarray): The affine map that places the metatile.
-
-        Returns:
-            list[np.ndarray]: The affine maps that place the hats of the metatile.
-        """
-        transforms = []
-        for child_transform, tile in self.children:
-            if tile is None:
-                transforms.append(transform @ child_transform)
-            else:
-                transforms.extend(tile.hat_transforms(transform @ child_transform))
-        return transforms
-
-
-def _first_metatiles() -> list[_MetaTile]:
-    """The metatiles H, T, P, and F of the first level, made of 4, 1, 2, and 2 hats."""
-    # H has three hats and a reflected one in the middle
-    H = _MetaTile(
-        [
-            np.array([0.0, 0.0]),
-            np.array([4.0, 0.0]),
-            np.array([4.5, HALF_SQRT3]),
-            np.array([2.5, 5 * HALF_SQRT3]),
-            np.array([1.5, 5 * HALF_SQRT3]),
-            np.array([-0.5, HALF_SQRT3]),
+        """The affine maps of the hats, with the metatile placed by transform."""
+        if not self.children:
+            return [transform]
+        return [
+            hat_transform
+            for child_transform, tile in self.children
+            for hat_transform in tile.hat_transforms(transform @ child_transform)
         ]
+
+
+# The hat, with its vertices counterclockwise
+HAT = _MetaTile(
+    _lattice_points(
+        [(0, 0), (-1, -1), (0, -2), (2, -2), (2, -1), (4, -2), (5, -1), (4, 0), (3, 0)]
+        + [(2, 2), (0, 3), (0, 2), (-1, 2)]
     )
-    hat = list(HAT_OUTLINE.T)
-    H.add_child(_match_segments(hat[5], hat[7], H.outline[5], H.outline[0]), None)
-    H.add_child(_match_segments(hat[9], hat[11], H.outline[1], H.outline[2]), None)
-    H.add_child(_match_segments(hat[5], hat[7], H.outline[3], H.outline[4]), None)
+)
+
+
+def _first_metatiles() -> dict[str, _MetaTile]:
+    """The metatiles H, T, P, and F of the first level, made of 4, 1, 2, and 2 hats."""
+    H = _MetaTile(_lattice_points([(0, 0), (4, 0), (4, 1), (0, 5), (-1, 5), (-1, 1)]))
+    T = _MetaTile(_lattice_points([(0, 0), (3, 0), (0, 3)]))
+    P = _MetaTile(_lattice_points([(0, 0), (4, 0), (2, 2), (-2, 2)]))
+    F = _MetaTile(_lattice_points([(0, 0), (3, 0), (3, 1), (2, 2), (-2, 2)]))
+
+    # H has three hats with an edge on its outline, and a reflected one in the middle
+    hat, h = HAT.outline, H.outline
     reflected = _affine(-0.5, -HALF_SQRT3, 0.0, HALF_SQRT3, -0.5, 0.0) @ _affine(
         0.5, 0.0, 0.0, 0.0, -0.5, 0.0
     )
-    H.add_child(_translation(np.array([2.5, HALF_SQRT3])) @ reflected, None)
-
-    T = _MetaTile(
-        [np.array([0.0, 0.0]), np.array([3.0, 0.0]), np.array([1.5, 3 * HALF_SQRT3])]
-    )
-    T.add_child(_affine(0.5, 0.0, 0.5, 0.0, 0.5, HALF_SQRT3), None)
+    H.children = [
+        (_match_segments(hat[5], hat[7], h[5], h[0]), HAT),
+        (_match_segments(hat[9], hat[11], h[1], h[2]), HAT),
+        (_match_segments(hat[5], hat[7], h[3], h[4]), HAT),
+        (_affine(1.0, 0.0, 2.5, 0.0, 1.0, HALF_SQRT3) @ reflected, HAT),
+    ]
+    T.children = [(_affine(0.5, 0.0, 0.5, 0.0, 0.5, HALF_SQRT3), HAT)]
 
     # P and F have the same two hats
+    rotated = _affine(0.5, HALF_SQRT3, 0.0, -HALF_SQRT3, 0.5, 0.0) @ _affine(
+        0.5, 0.0, 0.0, 0.0, 0.5, 0.0
+    )
     two_hats = [
-        _affine(0.5, 0.0, 1.5, 0.0, 0.5, HALF_SQRT3),
-        _translation(np.array([0.0, 2 * HALF_SQRT3]))
-        @ _affine(0.5, HALF_SQRT3, 0.0, -HALF_SQRT3, 0.5, 0.0)
-        @ _affine(0.5, 0.0, 0.0, 0.0, 0.5, 0.0),
+        (_affine(0.5, 0.0, 1.5, 0.0, 0.5, HALF_SQRT3), HAT),
+        (_affine(1.0, 0.0, 0.0, 0.0, 1.0, 2 * HALF_SQRT3) @ rotated, HAT),
     ]
-    P = _MetaTile(
-        [
-            np.array([0.0, 0.0]),
-            np.array([4.0, 0.0]),
-            np.array([3.0, 2 * HALF_SQRT3]),
-            np.array([-1.0, 2 * HALF_SQRT3]),
-        ]
-    )
-    F = _MetaTile(
-        [
-            np.array([0.0, 0.0]),
-            np.array([3.0, 0.0]),
-            np.array([3.5, HALF_SQRT3]),
-            np.array([3.0, 2 * HALF_SQRT3]),
-            np.array([-1.0, 2 * HALF_SQRT3]),
-        ]
-    )
-    for transform in two_hats:
-        P.add_child(transform, None)
-        F.add_child(transform, None)
+    P.children = list(two_hats)
+    F.children = list(two_hats)
 
-    return [H, T, P, F]
+    return {"H": H, "T": T, "P": P, "F": F}
 
 
-# The rules that join the metatiles into a patch, one child at a time. A rule
-# [child, edge, label, new_edge] places the metatile label so that its edge new_edge
-# lies on the edge of the child, in the opposite direction. A rule
+# The rules that join the metatiles into a patch, after a first H, one child at a time.
+# A rule [child, edge, label, new_edge] places the metatile label so that its edge
+# new_edge lies on the edge of the child, in the opposite direction. A rule
 # [child, vertex, other_child, other_vertex, label, new_edge] places it so that its
 # edge new_edge runs from the vertex of the other child to the vertex of the child.
 PATCH_RULES: list[list] = [
@@ -266,89 +192,69 @@ PATCH_RULES: list[list] = [
 ]
 
 
-def _patch(metatiles: list[_MetaTile]) -> _MetaTile:
-    """
-    Args:
-        metatiles (list[_MetaTile]): The metatiles H, T, P, and F of a level.
-
-    Returns:
-        _MetaTile: The patch of 29 metatiles, an H followed by the ones placed by
-        PATCH_RULES, from which the metatiles of the next level are cut.
-    """
-    by_label = dict(zip("HTPF", metatiles))
+def _patch(metatiles: dict[str, _MetaTile]) -> _MetaTile:
+    """The patch of 29 metatiles from which the ones of the next level are cut."""
     patch = _MetaTile([])
-    patch.add_child(np.eye(3), by_label["H"])
-    placed = [by_label["H"]]
+    patch.children = [(np.eye(3), metatiles["H"])]
 
     for rule in PATCH_RULES:
         match rule:
             case [child, edge, label, new_edge]:
-                num_vertices = len(placed[child].outline)
-                start = patch.child_vertex(child, (edge + 1) % num_vertices)
+                start = patch.child_vertex(child, edge + 1)
                 end = patch.child_vertex(child, edge)
             case [child, vertex, other_child, other_vertex, label, new_edge]:
                 start = patch.child_vertex(other_child, other_vertex)
                 end = patch.child_vertex(child, vertex)
 
-        tile = by_label[label]
-        num_new_vertices = len(tile.outline)
+        tile = metatiles[label]
         new_start = tile.outline[new_edge]
-        new_end = tile.outline[(new_edge + 1) % num_new_vertices]
-        patch.add_child(_match_segments(new_start, new_end, start, end), tile)
-        placed.append(tile)
+        new_end = tile.outline[(new_edge + 1) % len(tile.outline)]
+        transform = _match_segments(new_start, new_end, start, end)
+        patch.children.append((transform, tile))
 
     return patch
 
 
-def _next_metatiles(patch: _MetaTile) -> list[_MetaTile]:
+def _next_metatiles(patch: _MetaTile) -> dict[str, _MetaTile]:
     """
-    Args:
-        patch (_MetaTile): The patch of the metatiles of a level.
-
-    Returns:
-        list[_MetaTile]: The metatiles H, T, P, and F of the next level, each a group of
-        children of the patch with a new outline through some of their vertices.
+    The metatiles H, T, P, and F of the next level, each a group of children of the
+    patch with a new outline through some of their vertices.
     """
     vertex = patch.child_vertex
     bps1 = vertex(8, 2)
     bps2 = vertex(21, 2)
-    rbps = _apply(_rotation(-2 * np.pi / 3, bps1), bps2)
+    rbps = _rotate(bps2, -2 * np.pi / 3, bps1)
+    p62 = vertex(6, 2)
     p72 = vertex(7, 2)
     p252 = vertex(25, 2)
-    llc = _intersect_lines(bps1, rbps, vertex(6, 2), p72)
+
+    # The lower left corner of H, at the intersection of the line through bps1 and
+    # rbps with the one through p62 and p72
+    coeffs = np.linalg.solve(np.column_stack((rbps - bps1, p62 - p72)), p62 - bps1)
+    llc = bps1 + coeffs[0] * (rbps - bps1)
 
     # The outline of H turns by pi / 3 at each vertex
-    step = vertex(6, 2) - llc
-    turn = _rotation(-np.pi / 3, np.zeros(2))
-    H_outline = [llc, bps1]
-    step = _apply(turn, step)
-    H_outline.append(H_outline[1] + step)
-    H_outline.append(vertex(14, 2))
-    step = _apply(turn, step)
-    H_outline.append(H_outline[3] - step)
-    H_outline.append(vertex(6, 2))
+    step = _rotate(p62 - llc, -np.pi / 3, np.zeros(2))
+    H_corner = bps1 + step
+    step = _rotate(step, -np.pi / 3, np.zeros(2))
+    H_outline = [llc, bps1, H_corner, vertex(14, 2), vertex(14, 2) - step, p62]
 
+    T_first = bps1 + H_outline[4] - p62
+    T_outline = [T_first, _rotate(H_corner, -np.pi / 3, T_first), H_corner]
     P_outline = [p72, p72 + bps1 - llc, bps1, llc]
     F_outline = [bps2, vertex(24, 2), vertex(25, 0), p252, p252 + llc - bps1]
 
-    T_first = H_outline[1] + H_outline[4] - H_outline[5]
-    T_second = _apply(_rotation(-np.pi / 3, T_first), H_outline[2])
-    T_outline = [T_first, T_second, H_outline[2]]
-
     # The children of the patch in each metatile
-    groups = [
-        (H_outline, [0, 9, 16, 27, 26, 6, 1, 8, 10, 15]),
-        (T_outline, [11]),
-        (P_outline, [7, 2, 3, 4, 28]),
-        (F_outline, [21, 20, 22, 23, 24, 25]),
-    ]
-    metatiles = []
-    for outline, children in groups:
-        metatile = _MetaTile(outline)
-        for child in children:
-            metatile.add_child(*patch.children[child])
-        metatile.recentre()
-        metatiles.append(metatile)
+    groups = {
+        "H": (H_outline, [0, 9, 16, 27, 26, 6, 1, 8, 10, 15]),
+        "T": (T_outline, [11]),
+        "P": (P_outline, [7, 2, 3, 4, 28]),
+        "F": (F_outline, [21, 20, 22, 23, 24, 25]),
+    }
+    metatiles = {}
+    for label, (outline, children) in groups.items():
+        metatiles[label] = _MetaTile(outline)
+        metatiles[label].children = [patch.children[child] for child in children]
 
     return metatiles
 
@@ -374,20 +280,19 @@ class EinSteinGrid(pg.Grid):
         """
         if level < 1:
             raise ValueError(f"The level must be at least 1, while it is {level}.")
-        if metatile not in ("H", "T", "P", "F"):
+        metatiles = _first_metatiles()
+        if metatile not in metatiles:
             raise ValueError(f"The metatile must be H, T, P, or F, not {metatile}.")
 
-        metatiles = _first_metatiles()
         for _ in range(level - 1):
             metatiles = _next_metatiles(_patch(metatiles))
-        root = metatiles["HTPF".index(metatile)]
-        transforms = np.array(root.hat_transforms(np.eye(3)))
+        transforms = np.array(metatiles[metatile].hat_transforms(np.eye(3)))
         num_hats = transforms.shape[0]
 
         # The vertices of the hat with the hanging node, at the midpoint of the third
         # edge, which is twice as long as the others
-        midpoint = 0.5 * (HAT_OUTLINE[:, 2] + HAT_OUTLINE[:, 3])
-        outline = np.insert(HAT_OUTLINE, 3, midpoint, axis=1)
+        hat = HAT.outline
+        outline = np.column_stack(hat[:3] + [0.5 * (hat[2] + hat[3])] + hat[3:])
 
         # The vertices of each hat, of shape (2, num_hats, num_vertices)
         linear = transforms[:, :2, :2]
