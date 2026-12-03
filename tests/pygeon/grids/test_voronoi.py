@@ -196,3 +196,8 @@ def test_dual_tilted_shifted(tilted_sd):
     normal = np.cross(*sd.rotation_matrix)
     assert np.allclose(normal @ dual_sd.nodes, normal @ sd.nodes[:, 0])
     assert np.isclose(dual_sd.cell_volumes.sum(), sd.cell_volumes.sum())
+
+
+def test_missing_seed_points():
+    with pytest.raises(ValueError, match="num_pts or vrt"):
+        pg.VoronoiGrid()
