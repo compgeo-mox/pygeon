@@ -63,44 +63,22 @@ class EinSteinGrid(pg.Grid):
         # rescale the points of the polygons to be in the unit square
         all_pts = self.rescale()
 
-        n = 14
         # uniquify the points coordinate
         coords, _, cell_nodes = pp.array_operations.uniquify_point_set(
             all_pts, tol=1e-8
         )
-        # cell node map after uniquify
-        cell_nodes = cell_nodes.reshape((-1, n))
+        # cell node map after uniquify, one row per cell
+        cell_nodes = cell_nodes.reshape((len(self.poly_list), -1))
 
-        # build the face-nodes relations and fix the polygon orientation
-        face_nodes = np.zeros((2, cell_nodes.size), dtype=int)
+        # fix the polygon orientation to counterclockwise
         for cell, nodes in enumerate(cell_nodes):
-            pos = slice(n * cell, n * (cell + 1))
-            # check and fix the polygon orientation
             ccw = pp.geometry.geometry_property_checks.is_ccw_polygon(coords[:, nodes])
             if not ccw:
-                nodes = nodes[::-1]
+                cell_nodes[cell] = nodes[::-1]
 
-            # construct the face nodes relations for the current cell
-            face_nodes[0, pos] = nodes
-            face_nodes[1, pos] = np.roll(nodes, -1)
+        face_nodes, cell_faces = pg.polygon_connectivity([cell_nodes.T])
 
-        # cell-face orientation for the normal
-        cf_data = 2 * (face_nodes[1] > face_nodes[0]) - 1
-        cf_indptr = np.arange(0, cf_data.size + 1, n)
-
-        face_nodes = np.sort(face_nodes, axis=0)
-        face_nodes, cf_indices = np.unique(face_nodes, axis=1, return_inverse=True)
-
-        # build the data structure for the face_nodes of
-        fn_indices = face_nodes.ravel(order="F")
-        fn_indptr = np.arange(0, fn_indices.size + 1, 2)
-        fn_data = np.ones_like(fn_indices)
-
-        # build the sparse matrices
-        cell_faces_sparse = sps.csc_array((cf_data, cf_indices, cf_indptr))
-        face_nodes_sparse = sps.csc_array((fn_data, fn_indices, fn_indptr))
-
-        return coords, cell_faces_sparse, face_nodes_sparse
+        return coords, cell_faces, face_nodes
 
     def rescale(self) -> np.ndarray:
         """
