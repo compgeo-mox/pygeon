@@ -13,6 +13,8 @@ def test_broken_directional_derivative(discr_class, field, tilted_sd, request):
     # beta . grad u on the grid is (P beta) . grad u, with P the projection on the
     # plane of the grid, for each component of u in the plane: a polynomial of one
     # order less, interpolated exactly by the piecewise polynomials of that order
+    if tilted_sd.dim not in discr_class.dims:
+        pytest.skip(f"{discr_class.__name__} is not defined in {tilted_sd.dim}D")
     if discr_class.tensor_order == pg.MATRIX:
         pytest.skip("Only implemented for scalar- and vector-valued discretizations")
     if discr_class.poly_order == 0:
@@ -51,6 +53,8 @@ def test_broken_directional_derivative(discr_class, field, tilted_sd, request):
 
 
 def test_cochain_property(discr_class, unit_sd):
+    if unit_sd.dim not in discr_class.dims:
+        pytest.skip(f"{discr_class.__name__} is not defined in {unit_sd.dim}D")
     discr = discr_class("test")
     try:
         range_discr = discr.get_range_discr_class(unit_sd.dim)(discr.keyword)
@@ -65,6 +69,8 @@ def test_cochain_property(discr_class, unit_sd):
 
 
 def test_eval_at_cc(discr_class, unit_sd, request):
+    if unit_sd.dim not in discr_class.dims:
+        pytest.skip(f"{discr_class.__name__} is not defined in {unit_sd.dim}D")
     if discr_class is pg.VBDM1:
         pytest.skip("No evaluation at the cell centers")
     if discr_class is pg.VecVLagrange1:
@@ -84,6 +90,8 @@ def test_interpolate_and_eval(discr_class, field, tilted, unit_sd, tilted_sd):
     # The functions are given in the ambient coordinates, and their evaluation at the
     # cell centers is in the ambient coordinates as well, projected on the plane of
     # the grid: f for a scalar, P f for a vector and P F P for a matrix
+    if unit_sd.dim not in discr_class.dims:
+        pytest.skip(f"{discr_class.__name__} is not defined in {unit_sd.dim}D")
     if discr_class is pg.VBDM1:
         pytest.skip("No evaluation at the cell centers")
 
@@ -112,9 +120,9 @@ def test_inner_products_are_invariant_under_rotation(
     # of the interpolants do not change, since all the data are given in the ambient
     # coordinates. The matrices themselves change, unless the dofs do not depend on
     # the orientation of the grid, as the fluxes of the H(div) spaces
+    if unit_sd.dim not in discr_class.dims:
+        pytest.skip(f"{discr_class.__name__} is not defined in {unit_sd.dim}D")
     if discr_class is pg.VBDM1:
-        if unit_sd.dim != 2:
-            pytest.skip("VBDM1 is only defined in 2D")
         request.applymarker(
             pytest.mark.xfail(reason="Wrong on grids out of the xy plane, see #391")
         )
@@ -168,3 +176,39 @@ def test_inner_products_are_invariant_under_rotation(
     assert np.allclose(energies[0], energies[1]), (
         f"Energies of {methods}: {energies[0]} on the grid, {energies[1]} rotated"
     )
+
+
+def check_methods_on_grid(discr: pg.Discretization, sd: pg.Grid) -> None:
+    """
+    Check that the dofs, the mass and differential matrices, the interpolation and the
+    evaluation at the cell centers are defined on the grid, with consistent shapes.
+    """
+    ndof = discr.ndof(sd)
+
+    mass = discr.assemble_mass_matrix(sd)
+    assert mass.shape == (ndof, ndof), f"mass {mass.shape}, ndof {ndof}"
+
+    diff = discr.assemble_diff_matrix(sd)
+    assert diff.shape[1] == ndof, f"diff {diff.shape}, ndof {ndof}"
+
+    value_shape = (pg.AMBIENT_DIM,) * discr.tensor_order
+    func = lambda x: np.ones(value_shape + (x.shape[1],))
+    interp = discr.interpolate(sd, func)
+    assert interp.shape == (ndof,), f"interpolant {interp.shape}, ndof {ndof}"
+
+    # VBDM1 does not implement the evaluation at the cell centers, in any dimension
+    if not isinstance(discr, pg.VBDM1):
+        eval_cc = discr.eval_at_cell_centers(sd)
+        assert eval_cc.shape[1] == ndof, f"evaluation {eval_cc.shape}, ndof {ndof}"
+
+
+def test_methods_on_dims(discr_class, unit_sd):
+    if unit_sd.dim not in discr_class.dims:
+        pytest.skip(f"{discr_class.__name__} is not defined in {unit_sd.dim}D")
+    check_methods_on_grid(discr_class("test"), unit_sd)
+
+
+def test_methods_on_point_grid(discr_class, ref_sd_0d):
+    if 0 not in discr_class.dims:
+        pytest.skip(f"{discr_class.__name__} is not defined in 0D")
+    check_methods_on_grid(discr_class("test"), ref_sd_0d)
