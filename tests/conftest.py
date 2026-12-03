@@ -253,6 +253,23 @@ def ref_octagon() -> pg.Grid:
     return sd
 
 
+@pytest.fixture(scope="session")
+def concave_quad() -> pg.Grid:
+    """
+    A single concave quadrilateral, shaped like an arrowhead.
+    """
+    nodes = np.array([[0, 0.5, 1, 0.5], [0, 0.5, 0, 1], np.zeros(4)])
+    indices = np.array([0, 1, 1, 2, 2, 3, 3, 0])
+    face_nodes = sps.csc_array((np.ones(8), indices, np.arange(0, 9, 2)))
+    cell_faces = sps.csc_array(np.ones((4, 1)))
+
+    sd = pp.Grid(2, nodes, face_nodes, cell_faces, "concave")
+    pg.convert_from_pp(sd)
+    sd.compute_geometry()
+
+    return sd
+
+
 # ------------------------- Mixed-dimensional grids -------------------------
 mdg_names = ["fracs_2D", "embedded_frac_2D", "fracs_3D", "embedded_frac_3D"]
 
