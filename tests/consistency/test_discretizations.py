@@ -113,11 +113,6 @@ def test_interpolate_and_eval(discr_class, field, tilted, unit_sd, tilted_sd):
     # cell centers is in the ambient coordinates as well, projected on the plane of
     # the grid: f for a scalar, P f for a vector and P F P for a matrix
     sd = tilted_sd if tilted else unit_sd
-    if discr_class in (pg.RT1, pg.VecRT1) and tilted and sd.dim < 3:
-        # TODO: RT1 evaluates its basis and interpolates the cell dofs with the
-        # ambient components, so that it fails on grids out of the coordinate planes,
-        # see #341
-        pytest.xfail("RT1 is not yet supported on tilted grids")
     P = sd.rotation_matrix.T @ sd.rotation_matrix
     discr = discr_class("test")
 
@@ -150,6 +145,8 @@ def rotate(sd: pg.Grid) -> tuple[np.ndarray, pg.Grid]:
         (pg.RT0, "assemble_lumped_matrix"),
         (pg.BDM1, "assemble_mass_matrix"),
         (pg.BDM1, "assemble_lumped_matrix"),
+        (pg.RT1, "assemble_mass_matrix"),
+        (pg.RT1, "assemble_lumped_matrix"),
         (pg.VRT0, "assemble_mass_matrix"),
     ],
 )
