@@ -18,6 +18,9 @@ class Lagrange(pg.Discretization):
     tensor_order = pg.SCALAR
     """Scalar-valued discretization"""
 
+    dims = (0, 1, 2, 3)
+    """Dimensions of the grids on which the discretization is defined"""
+
     def assemble_grad_grad_matrix(
         self, sd: pg.Grid, data: dict | None = None
     ) -> sps.csc_array:

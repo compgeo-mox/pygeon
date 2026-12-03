@@ -21,6 +21,9 @@ class VRT0(pg.VDiscretization, pg.RT0):
     tensor_order = pg.VECTOR
     """Vector-valued discretization"""
 
+    dims = (1, 2, 3)
+    """Dimensions of the grids on which the discretization is defined"""
+
     def proj_to_PwPolynomials(self, sd: pg.Grid) -> sps.csc_array:
         r"""
         Constructs the projection matrix from :class:`pg.VRT0` to the
@@ -210,6 +213,9 @@ class VBDM1(pg.BDM1):
 
     tensor_order = pg.VECTOR
     """Vector-valued discretization"""
+
+    dims = (2,)
+    """Dimensions of the grids on which the discretization is defined"""
 
     def assemble_mass_matrix(
         self, sd: pg.Grid, _data: dict | None = None

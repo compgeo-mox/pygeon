@@ -121,6 +121,9 @@ class RT0(HDiv):
     poly_order = 1
     """Polynomial degree of the basis functions"""
 
+    dims = (0, 1, 2, 3)
+    """Dimensions of the grids on which the discretization is defined"""
+
     def ndof_per_entity(self, dim: int) -> np.ndarray:
         """
         Returns the number of degrees of freedom per geometric entity, ordered by
