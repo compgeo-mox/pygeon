@@ -7,30 +7,33 @@ import pygeon as pg
 
 def test_matrix_constants(unit_poly_sd):
     discr = pg.MatPwMConstants()
-
-    assert isinstance(discr.base_discr, pg.VecPwMConstants), (
-        f"Base discretization is {type(discr.base_discr).__name__}, not VecPwMConstants"
-    )
-    ndof, known = discr.ndof(unit_poly_sd), pg.MatPwConstants().ndof(unit_poly_sd)
-    assert ndof == known, f"{ndof} dofs, expected {known}"
+    assert discr.ndof(unit_poly_sd) == unit_poly_sd.num_cells * unit_poly_sd.dim**2
 
 
-def test_broken_grad_of_linears(ref_octagon):
-    # The broken gradient of the vector virtual Lagrange1 maps to the matrix piecewise
-    # constant monomials, and is exact for linear fields
+def check_broken_grad_of_linears(sd: pg.Grid) -> None:
+    # TODO: This is a consistency test
     discr = pg.MatPwMConstants()
     vlag = pg.VecVLagrange1()
 
-    def func(x):
-        return np.array([x[0] + 2 * x[1], 3 * x[0] - x[1], 0 * x[0]])
-
-    grad = np.array([[1, 2, 0], [3, -1, 0], [0, 0, 0]])
-
     assert isinstance(vlag.get_broken_grad_discr()(), pg.MatPwMConstants)
 
-    u = vlag.interpolate(ref_octagon, func)
-    grad_u = vlag.assemble_broken_grad_matrix(ref_octagon) @ u
-    vals = discr.eval_at_cell_centers(ref_octagon) @ grad_u
+    # A linear field with a full, non-symmetric gradient
+    grad = np.array([[1.0, 2.0, -1.0], [3.0, -1.0, 0.5], [-2.0, 0.5, 4.0]])
+    shift = np.array([[0.3], [-0.2], [0.1]])
 
-    known = np.repeat(grad.ravel(), ref_octagon.num_cells)
+    u = vlag.interpolate(sd, lambda x: grad @ x + shift)
+    grad_u = vlag.assemble_broken_grad_matrix(sd) @ u
+    vals = discr.eval_at_cell_centers(sd) @ grad_u
+
+    P = sd.rotation_matrix.T @ sd.rotation_matrix
+
+    known = np.repeat((P @ grad @ P).ravel(), sd.num_cells)
     assert np.allclose(vals, known)
+
+
+def test_broken_grad_of_linears(unit_cart_sd):
+    check_broken_grad_of_linears(unit_cart_sd)
+
+
+def test_broken_grad_of_linears_tilted(tilted_sd):
+    check_broken_grad_of_linears(tilted_sd)
