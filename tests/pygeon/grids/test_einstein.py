@@ -1,20 +1,20 @@
-"""Module contains a unit test for the Einstein grid class."""
+"""Module contains a unit test for the Einstein grid class.
 
-import os
+The known values come from the grids exported as svg files by the hatviz app, whose y
+axis points downwards. The grids built here are their mirror images, with the same
+nodes, faces and face_ridges, and with the opposite orientation of the faces in the
+cells.
+"""
 
 import numpy as np
+import pytest
 import scipy.sparse as sps
 
 import pygeon as pg
 
-dir_path = os.path.dirname(os.path.realpath(__file__))
-folder = os.path.join(dir_path, "einstein_svg_grids")
-
 
 def test_T1():
-    file_name = os.path.join(folder, "T1.svg")
-
-    sd = pg.EinSteinGrid(file_name)
+    sd = pg.EinSteinGrid(1, "T")
     sd.compute_geometry()
 
     # cell_faces known data
@@ -23,7 +23,7 @@ def test_T1():
     cf_data = np.array([-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 1])
 
     # check the cell_faces
-    cf_known = sps.csc_array((cf_data, cf_indices, cf_indptr))
+    cf_known = sps.csc_array((-cf_data, cf_indices, cf_indptr))
     assert np.allclose(sps.find(sd.cell_faces), sps.find(cf_known))
 
     # fmt: off
@@ -50,9 +50,7 @@ def test_T1():
 
 
 def test_H1():
-    file_name = os.path.join(folder, "H1.svg")
-
-    sd = pg.EinSteinGrid(file_name)
+    sd = pg.EinSteinGrid(1, "H")
     sd.compute_geometry()
 
     # fmt: off
@@ -72,7 +70,7 @@ def test_H1():
     # fmt: on
 
     # check the cell_faces
-    cf_known = sps.csc_array((cf_data, cf_indices, cf_indptr))
+    cf_known = sps.csc_array((-cf_data, cf_indices, cf_indptr))
     assert np.allclose(sps.find(sd.cell_faces), sps.find(cf_known))
 
     # fmt: off
@@ -109,9 +107,7 @@ def test_H1():
 
 
 def test_H2():
-    file_name = os.path.join(folder, "H2.svg")
-
-    sd = pg.EinSteinGrid(file_name)
+    sd = pg.EinSteinGrid(2, "H")
     sd.compute_geometry()
 
     # cell_faces known data
@@ -174,7 +170,7 @@ def test_H2():
     # fmt: off
 
     # check the cell_faces
-    cf_known = sps.csc_array((cf_data, cf_indices, cf_indptr))
+    cf_known = sps.csc_array((-cf_data, cf_indices, cf_indptr))
     assert (np.allclose(sps.find(sd.cell_faces), sps.find(cf_known)))
 
     # face_ridges known data
@@ -275,3 +271,26 @@ def test_H2():
     # check the cell_volumes
     vol_known = 0.023565317109780656
     assert np.allclose(sd.cell_volumes, vol_known)
+
+
+def test_mirrored_nodes():
+    sd = pg.EinSteinGrid(1, "H")
+
+    # The first nodes of the svg grid, in the unit square, with y pointing downwards
+    # fmt: off
+    svg_nodes = np.array(
+        [[0.2857142857142857, 0.2857142857142857, 0.19047619047619047,
+          0.14285714285714285, 0.09523809523809523, 0.14285714285714285],
+         [0.5773502691896256, 0.4123930494211612, 0.4123930494211612,
+          0.49487165930539323, 0.5773502691896256, 0.6598288790738579]])
+    # fmt: on
+    height = 0.9072647087265547
+
+    assert np.allclose(sd.nodes[0, :6], svg_nodes[0])
+    assert np.allclose(sd.nodes[1, :6], height - svg_nodes[1])
+
+
+@pytest.mark.parametrize("level, metatile", [(0, "H"), (1, "X")])
+def test_invalid_input(level, metatile):
+    with pytest.raises(ValueError):
+        pg.EinSteinGrid(level, metatile)
