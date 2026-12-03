@@ -47,6 +47,23 @@ class VecVLagrange1(pg.VDiscretization, pg.VecLagrange1):
         S = self.base_discr.assemble_stabilization(sd, cell_weights)
         return self.vectorize(sd.dim, S)
 
+    def assemble_lumped_matrix(
+        self, sd: pg.Grid, data: dict | None = None
+    ) -> sps.csc_array:
+        """
+        Returns the lumped mass matrix of :meth:`pg.VLagrange1.assemble_lumped_matrix`,
+        applied to each component of the vector field.
+
+        Args:
+            sd (pg.Grid): The grid.
+            data (dict | None): Optional data for the assembly process.
+
+        Returns:
+            sps.csc_array: The diagonal lumped mass matrix.
+        """
+        M = self.base_discr.assemble_lumped_matrix(sd, data)
+        return self.vectorize(sd.dim, M)
+
     def assemble_stiff_matrix_elasticity(
         self, sd: pg.Grid, data: dict | None = None
     ) -> sps.csc_array:
