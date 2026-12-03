@@ -562,6 +562,11 @@ class Poincare:
 
         Returns:
             np.ndarray: Coordinates of the shifted polygon in the domain.
+
+        Raises:
+            RuntimeError: If the walk around a node does not reach the next edge of the
+                cycle, which happens if the boundary surface touches itself at that
+                node.
         """
         # For the shifted polygon, we loop around the adjacent triangles
         faces = []
@@ -572,9 +577,21 @@ class Poincare:
         # Save a copy of cell_faces for fast column slicing
         cf_csc = cell_faces.tocsc()
 
+        # Each step moves to the next node or crosses an edge around the current node,
+        # so the number of steps is bounded by the number of nodes and their edges
+        max_steps = 2 * (len(cycle) + face_nodes[cycle, :].nnz)
+        n_steps = 0
+
         ind = 0
 
         while ind <= len(cycle):
+            n_steps += 1
+            if n_steps > max_steps:
+                raise RuntimeError(
+                    f"The walk around node {node} does not reach the next edge of "
+                    f"the cycle. The boundary surface probably touches itself there."
+                )
+
             if face == edge_cycle[ind % len(cycle)]:
                 # If the next edge is on the surface, we move to the next node
                 ind += 1
