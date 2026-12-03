@@ -152,12 +152,13 @@ def test_harmonic_form_computation(tmp_path):
 
 def test_linking_number_failure():
     poin = poin_from_geo(GEO_DIR / "two_holes_2D.geo", 2)
-    U = np.eye(3, 4)
-    U = np.hstack((U, U[:, 0][:, None]))
-    P = U + 1e-10
 
-    with pytest.raises(RuntimeError):
-        poin.compute_linking_number(U, P, 2)
+    # A closed square and an open segment that pierces it
+    U = np.array([[0, 1, 1, 0, 0], [0, 0, 1, 1, 0], [0, 0, 0, 0, 0]], dtype=float)
+    P = np.array([[0.5, 0.5], [0.5, 0.5], [-1, 1]])
+
+    with pytest.raises(RuntimeError, match="not an integer"):
+        poin.compute_linking_number(U, P)
 
 
 def test_shifted_polygon_failure(tmp_path):
