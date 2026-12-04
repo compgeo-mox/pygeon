@@ -74,6 +74,7 @@ def get_PwMonomials(
         (1, pg.SCALAR): pg.PwMLinears,
         (0, pg.VECTOR): pg.VecPwMConstants,
         (1, pg.VECTOR): pg.VecPwMLinears,
+        (0, pg.MATRIX): pg.MatPwMConstants,
     }
     if (poly_order, tensor_order) not in pwp_dict:
         raise KeyError(
