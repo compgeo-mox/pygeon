@@ -125,7 +125,13 @@ def test_inner_products_are_invariant_under_rotation(
         "assemble_lumped_matrix_cosserat",
     ]
     methods = [method for method in methods if hasattr(discr_class, method)]
-    no_lumped = (pg.PwMConstants, pg.PwMLinears, pg.VecPwMConstants, pg.VecPwMLinears)
+    no_lumped = (
+        pg.PwMConstants,
+        pg.PwMLinears,
+        pg.VecPwMConstants,
+        pg.VecPwMLinears,
+        pg.MatPwMConstants,
+    )
     if discr_class in no_lumped or discr_class is pg.VBDM1:
         methods = [method for method in methods if "lumped" not in method]
     if unit_sd.dim == 1:
