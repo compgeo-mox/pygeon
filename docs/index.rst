@@ -11,7 +11,7 @@ operators, using the grid structures of `PorePy <https://github.com/pmgbergen/po
 Installation
 ------------
 
-PyGeoN requires Python >= 3.13 and installs PorePy as a dependency:
+PyGeoN requires Python >= 3.14 and installs PorePy as a dependency:
 
 .. code-block:: bash
 
