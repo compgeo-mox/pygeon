@@ -397,7 +397,7 @@ class Grid(pp.Grid):
         else:
             self.rotation_matrix = np.eye(self.dim, pg.AMBIENT_DIM)
 
-    def copy(self, keep_history: bool = True) -> "pg.Grid":
+    def copy(self, keep_history: bool = True) -> "Grid":
         """
         Create a new instance with some attributes deep-copied from the grid.
 
