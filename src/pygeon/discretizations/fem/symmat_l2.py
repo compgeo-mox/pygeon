@@ -248,6 +248,9 @@ class SymMatPwConstants(SymMatPwPolynomials):
     poly_order = 0
     """Polynomial degree of the basis functions"""
 
+    dims = (1, 2, 3)
+    """Dimensions of the grids on which the discretization is defined"""
+
     def mat_invert(self, sd: pg.Grid, val: np.ndarray) -> np.ndarray:
         """
         Inverts a matrix-valued function in the symmetric matrix piecewise constant
@@ -275,6 +278,9 @@ class SymMatPwLinears(SymMatPwPolynomials):
     poly_order = 1
     """Polynomial degree of the basis functions"""
 
+    dims = (1, 2, 3)
+    """Dimensions of the grids on which the discretization is defined"""
+
 
 class SymMatPwQuadratics(SymMatPwPolynomials):
     """
@@ -284,3 +290,6 @@ class SymMatPwQuadratics(SymMatPwPolynomials):
 
     poly_order = 2
     """Polynomial degree of the basis functions"""
+
+    dims = (1, 2, 3)
+    """Dimensions of the grids on which the discretization is defined"""

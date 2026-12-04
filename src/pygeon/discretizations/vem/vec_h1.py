@@ -18,6 +18,9 @@ class VecVLagrange1(pg.VDiscretization, pg.VecLagrange1):
 
     base_discr: pg.VLagrange1
 
+    dims = (1, 2, 3)
+    """Dimensions of the grids on which the discretization is defined"""
+
     def __init__(self, keyword: str = pg.UNITARY_DATA) -> None:
         """
         Initialize the vector discretization class.

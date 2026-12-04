@@ -41,6 +41,7 @@ import pygeon as pg
         pg.MatPwConstants,
         pg.MatPwLinears,
         pg.MatPwQuadratics,
+        pg.MatPwMConstants,
         pg.SymMatPwConstants,
         pg.SymMatPwLinears,
         pg.SymMatPwQuadratics,

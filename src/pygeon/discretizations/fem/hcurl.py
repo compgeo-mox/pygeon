@@ -27,6 +27,9 @@ class NedelecR0(pg.Discretization):
     tensor_order = pg.VECTOR
     """Vector-valued discretization"""
 
+    dims = (1, 2, 3)
+    """Dimensions of the grids on which the discretization is defined"""
+
     def ndof_per_entity(self, _dim: int) -> np.ndarray:
         """
         Returns the number of degrees of freedom per geometric entity, ordered by
@@ -207,6 +210,9 @@ class NedelecF1(pg.Discretization):
 
     tensor_order = pg.VECTOR
     """Vector-valued discretization"""
+
+    dims = (1, 2, 3)
+    """Dimensions of the grids on which the discretization is defined"""
 
     def ndof_per_entity(self, _dim: int) -> np.ndarray:
         """

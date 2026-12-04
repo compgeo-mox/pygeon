@@ -304,6 +304,9 @@ class VecLagrange1(VecLagrange):
 
     base_discr: pg.Lagrange1  # To please mypy
 
+    dims = (1, 2, 3)
+    """Dimensions of the grids on which the discretization is defined"""
+
     def __init__(self, keyword: str = pg.UNITARY_DATA) -> None:
         """
         Initialize the vector discretization class.
@@ -328,6 +331,9 @@ class VecLagrange2(VecLagrange):
 
     tensor_order = pg.VECTOR
     """Vector-valued discretization"""
+
+    dims = (1, 2, 3)
+    """Dimensions of the grids on which the discretization is defined"""
 
     def __init__(self, keyword: str = pg.UNITARY_DATA) -> None:
         """
