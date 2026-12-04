@@ -138,7 +138,7 @@ def elasticity_regularization(
         pg.Grid: The regularized grid.
     """
     discr = pg.VecVLagrange1(key)
-    A = discr.assemble_stiff_matrix(sd)
+    A = discr.assemble_stiff_matrix_elasticity(sd)
     M = discr.assemble_mass_matrix(sd)
 
     # Assemble right-hand side

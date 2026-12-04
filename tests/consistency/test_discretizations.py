@@ -8,7 +8,7 @@ import sympy as sp
 import pygeon as pg
 
 
-def test_broken_directional_derivative(discr_class, field, tilted_sd, request):
+def test_broken_directional_derivative(discr_class, field, tilted_sd):
     # With u in the space and beta constant, both in the ambient coordinates,
     # beta . grad u on the grid is (P beta) . grad u, with P the projection on the
     # plane of the grid, for each component of u in the plane: a polynomial of one
@@ -19,14 +19,6 @@ def test_broken_directional_derivative(discr_class, field, tilted_sd, request):
         pytest.skip("Only implemented for scalar- and vector-valued discretizations")
     if discr_class.poly_order == 0:
         pytest.skip("No piecewise polynomials of negative order")
-    if discr_class is pg.VecVLagrange1:
-        request.applymarker(
-            pytest.mark.xfail(reason="It does not project to the monomials, see #353")
-        )
-    if discr_class is pg.VecPwMLinears:
-        request.applymarker(
-            pytest.mark.xfail(reason="No matrix piecewise monomials for its gradient")
-        )
 
     sd = tilted_sd
     P = sd.rotation_matrix.T @ sd.rotation_matrix
@@ -68,15 +60,11 @@ def test_cochain_property(discr_class, unit_sd):
     assert np.allclose(prod.data, 0)
 
 
-def test_eval_at_cc(discr_class, unit_sd, request):
+def test_eval_at_cc(discr_class, unit_sd):
     if unit_sd.dim not in discr_class.dims:
         pytest.skip(f"{discr_class.__name__} is not defined in {unit_sd.dim}D")
     if discr_class is pg.VBDM1:
         pytest.skip("No evaluation at the cell centers")
-    if discr_class is pg.VecVLagrange1:
-        request.applymarker(
-            pytest.mark.xfail(reason="It does not project to the monomials, see #353")
-        )
 
     discr = discr_class("test")
     Pi_child = discr.eval_at_cell_centers(unit_sd)

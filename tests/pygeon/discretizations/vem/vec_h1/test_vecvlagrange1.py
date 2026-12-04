@@ -2,6 +2,7 @@
 discretization."""
 
 import numpy as np
+import porepy as pp
 import pytest
 
 import pygeon as pg
@@ -24,15 +25,15 @@ def test_compliance_lagrange1_triangles(discr, unit_sd_2d):
     vlag_mass = discr.assemble_mass_matrix(unit_sd_2d)
 
     lag_stiff = lag1.assemble_stiff_matrix_elasticity(unit_sd_2d)
-    vlag_stiff = discr.assemble_stiff_matrix(unit_sd_2d)
+    vlag_stiff = discr.assemble_stiff_matrix_elasticity(unit_sd_2d)
 
     assert np.allclose((lag_mass - vlag_mass).data, 0)
     assert np.allclose((lag_stiff - vlag_stiff).data, 0)
 
 
-def test_zero_penalization_on_triangles(discr, unit_sd_2d):
-    P = discr.assemble_penalisation_matrix(unit_sd_2d)
-    assert np.allclose(P.data, 0)
+def test_zero_stabilization_on_triangles(discr, unit_sd_2d):
+    S = discr.assemble_stabilization(unit_sd_2d, np.ones(unit_sd_2d.num_cells))
+    assert np.allclose(S.data, 0)
 
 
 def test_assemble_mass(discr, ref_square):
@@ -82,7 +83,9 @@ def test_assemble_symgrad(discr, ref_square):
 
 
 def test_assemble_divdiv(discr, ref_square):
-    divdiv = discr.assemble_div_div_matrix(ref_square)
+    # With mu = 0, both the symgrad term and the stabilization vanish
+    data = pp.initialize_data({}, discr.keyword, {pg.LAME_MU: 0, pg.LAME_LAMBDA: 1})
+    divdiv = discr.assemble_stiff_matrix_elasticity(ref_square, data)
     divdiv_known = (
         np.array(
             [
@@ -103,7 +106,12 @@ def test_assemble_divdiv(discr, ref_square):
 
 
 def test_assemble_symgradsymgrad(discr, ref_square):
-    symgradsymgrad = discr.assemble_symgrad_symgrad_matrix(ref_square)
+    # With lambda = 0, only the symgrad term and the stabilization, scaled with 2 mu,
+    # remain
+    mu = 0.5
+    data = pp.initialize_data({}, discr.keyword, {pg.LAME_MU: mu, pg.LAME_LAMBDA: 0})
+    stab = discr.assemble_stabilization(ref_square, 2 * mu * np.ones(1))
+    symgradsymgrad = discr.assemble_stiff_matrix_elasticity(ref_square, data) - stab
     symgradsymgrad_known = (
         np.array(
             [
@@ -133,9 +141,6 @@ def test_interp_and_eval(discr, ref_octagon):
     assert np.allclose(eval_interp, known_vals)
 
 
-def test_3d_failure(discr, unit_sd_3d):
-    with pytest.raises(ValueError):
-        discr.assemble_symgrad_matrix(unit_sd_3d)
-
+def test_range_discr_class(discr):
     with pytest.raises(NotImplementedError):
         discr.get_range_discr_class(3)
