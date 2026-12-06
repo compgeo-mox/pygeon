@@ -150,15 +150,57 @@ def test_harmonic_form_computation(tmp_path):
     assert np.allclose(np.diag(basis_1.T @ mass @ basis_1), 1)
 
 
-def test_linking_number_failure():
-    poin = poin_from_geo(GEO_DIR / "two_holes_2D.geo", 2)
-
+def test_linking_number_failure(unit_sd_1d):
     # A closed square and an open segment that pierces it
-    U = np.array([[0, 1, 1, 0, 0], [0, 0, 1, 1, 0], [0, 0, 0, 0, 0]], dtype=float)
-    P = np.array([[0.5, 0.5], [0.5, 0.5], [-1, 1]])
+    U = np.array(
+        [
+            [0, 1, 1, 0, 0],
+            [0, 0, 1, 1, 0],
+            [0, 0, 0, 0, 0],
+        ],
+        dtype=float,
+    )
+    P = np.array(
+        [
+            [0.5, 0.5],
+            [0.5, 0.5],
+            [-1, 1],
+        ]
+    )
 
+    poin = pg.Poincare(pg.as_mdg(unit_sd_1d))
     with pytest.raises(RuntimeError, match="not an integer"):
         poin.compute_linking_number(U, P)
+
+
+@pytest.mark.parametrize("reverse_U, linking_number", [(False, -1), (True, 1)])
+def test_linking_number_of_squares(unit_sd_1d, reverse_U, linking_number):
+    # The unit square in the xy-plane, counterclockwise seen from +z, and a square in
+    # the plane y = 0.5 that passes through it in the -z direction
+    U = np.array(
+        [
+            [0, 1, 1, 0, 0],
+            [0, 0, 1, 1, 0],
+            [0, 0, 0, 0, 0],
+        ],
+        dtype=float,
+    )
+    P = np.array(
+        [
+            [0.5, 2, 2, 0.5, 0.5],
+            [0.5, 0.5, 0.5, 0.5, 0.5],
+            [-1, -1, 1, 1, -1],
+        ],
+        dtype=float,
+    )
+    if reverse_U:
+        U = U[:, ::-1]
+
+    poin = pg.Poincare(pg.as_mdg(unit_sd_1d))
+    assert poin.compute_linking_number(U, P) == linking_number
+
+    # Moving one of the squares away unlinks them
+    assert poin.compute_linking_number(U, P + np.array([[3.0], [0], [0]])) == 0
 
 
 def test_shifted_polygon_failure(tmp_path):
