@@ -16,15 +16,31 @@ def poin(unit_sd: pg.Grid) -> pg.Poincare:
     return pg.Poincare(mdg)
 
 
-def poin_from_geo(filename: str, dim: int) -> pg.Poincare:
-    dirname = Path(__file__).parents[2]
-    geo_file = dirname / "geo_files" / filename
+GEO_DIR = Path(__file__).parents[2] / "geo_files"
 
+
+def poin_from_geo(geo_file: Path, dim: int) -> pg.Poincare:
     mdg = pp.fracs.fracture_importer.dfm_from_gmsh(geo_file, dim)
     pg.convert_from_pp(mdg)
     mdg.compute_geometry()
 
     return pg.Poincare(mdg)
+
+
+def poin_from_donuts(tmp_path: Path, **params: float) -> pg.Poincare:
+    """
+    Fills in the parameters n_tori, spacing, major_radius, minor_radius, and mesh_size
+    of the template missing_donuts.geo_template. The geo and msh files are written to
+    tmp_path, so that they stay out of the repository and parallel runs do not
+    overwrite each other.
+    """
+    header = "".join(f"{key} = {val};\n" for key, val in params.items())
+    template = (GEO_DIR / "missing_donuts.geo_template").read_text()
+
+    geo_file = tmp_path / "missing_donuts.geo"
+    geo_file.write_text(header + template)
+
+    return poin_from_geo(geo_file, 3)
 
 
 @pytest.mark.parametrize("k", range(1, 4))
@@ -75,10 +91,7 @@ def test_euler_char(poin):
     assert poin_euler == mdg_euler
 
 
-def test_missing_donut():
-    poin = poin_from_geo("missing_donut.geo", 3)
-    betti = [1, 1, 1, 0]
-
+def check_cohomology(poin: pg.Poincare, betti: list[int]) -> None:
     for k in range(poin.dim + 1):
         assert poin.hom_basis[k].shape[1] == betti[k]
         test_decomposition(poin, k)
@@ -86,17 +99,43 @@ def test_missing_donut():
 
 
 def test_two_holes_2D():
-    poin = poin_from_geo("two_holes_2D.geo", 2)
-    betti = [1, 2, 0]
-
-    for k in range(poin.dim + 1):
-        assert poin.hom_basis[k].shape[1] == betti[k]
-        test_decomposition(poin, k)
-    test_euler_char(poin)
+    poin = poin_from_geo(GEO_DIR / "two_holes_2D.geo", 2)
+    check_cohomology(poin, [1, 2, 0])
 
 
-def test_harmonic_form_computation():
-    poin = poin_from_geo("missing_donut.geo", 3)
+@pytest.mark.parametrize(
+    "n_tori, spacing, major_radius, minor_radius, mesh_size, betti",
+    [
+        # The relevant cycles are combinations of the boundary cycles and share a node
+        (3, 0.25, 0.14, 0.08, 0.5, [1, 3, 1, 0]),
+        # The tori overlap so much that they enclose a third hole.
+        (2, 0.25, 0.2, 0.07, 0.15, [1, 3, 1, 0]),
+    ],
+)
+def test_cohomology_of_donuts(
+    tmp_path, n_tori, spacing, major_radius, minor_radius, mesh_size, betti
+):
+    poin = poin_from_donuts(
+        tmp_path,
+        n_tori=n_tori,
+        spacing=spacing,
+        major_radius=major_radius,
+        minor_radius=minor_radius,
+        mesh_size=mesh_size,
+    )
+    check_cohomology(poin, betti)
+
+
+def test_harmonic_form_computation(tmp_path):
+    poin = poin_from_donuts(
+        tmp_path,
+        n_tori=1,
+        spacing=0.0,
+        major_radius=0.3,
+        minor_radius=0.2,
+        mesh_size=0.5,
+    )
+    check_cohomology(poin, [1, 1, 1, 0])
 
     basis_0 = poin.compute_basis_harmonic_forms(0)
     assert np.allclose(basis_0, 1)
@@ -111,11 +150,85 @@ def test_harmonic_form_computation():
     assert np.allclose(np.diag(basis_1.T @ mass @ basis_1), 1)
 
 
-def test_linking_number_failure():
-    poin = poin_from_geo("two_holes_2D.geo", 2)
-    U = np.eye(3, 4)
-    U = np.hstack((U, U[:, 0][:, None]))
-    P = U + 1e-10
+def test_linking_number_failure(unit_sd_1d):
+    # A closed square and an open segment that pierces it
+    U = np.array(
+        [
+            [0, 1, 1, 0, 0],
+            [0, 0, 1, 1, 0],
+            [0, 0, 0, 0, 0],
+        ],
+        dtype=float,
+    )
+    P = np.array(
+        [
+            [0.5, 0.5],
+            [0.5, 0.5],
+            [-1, 1],
+        ]
+    )
 
-    with pytest.raises(RuntimeError):
-        poin.compute_linking_number(U, P, 2)
+    poin = pg.Poincare(pg.as_mdg(unit_sd_1d))
+    with pytest.raises(RuntimeError, match="not an integer"):
+        poin.compute_linking_number(U, P)
+
+
+@pytest.mark.parametrize("reverse_U, linking_number", [(False, -1), (True, 1)])
+def test_linking_number_of_squares(unit_sd_1d, reverse_U, linking_number):
+    # The unit square in the xy-plane, counterclockwise seen from +z, and a square in
+    # the plane y = 0.5 that passes through it in the -z direction
+    U = np.array(
+        [
+            [0, 1, 1, 0, 0],
+            [0, 0, 1, 1, 0],
+            [0, 0, 0, 0, 0],
+        ],
+        dtype=float,
+    )
+    P = np.array(
+        [
+            [0.5, 2, 2, 0.5, 0.5],
+            [0.5, 0.5, 0.5, 0.5, 0.5],
+            [-1, -1, 1, 1, -1],
+        ],
+        dtype=float,
+    )
+    if reverse_U:
+        U = U[:, ::-1]
+
+    poin = pg.Poincare(pg.as_mdg(unit_sd_1d))
+    assert poin.compute_linking_number(U, P) == linking_number
+
+    # Moving one of the squares away unlinks them
+    assert poin.compute_linking_number(U, P + np.array([[3.0], [0], [0]])) == 0
+
+
+def test_shifted_polygon_failure(tmp_path):
+    # The tori overlap so much that the enclosed hole is nearly closed, and the
+    # boundary surface touches itself at a single node on one of the cycles
+    with pytest.raises(RuntimeError, match="touches itself"):
+        poin_from_donuts(
+            tmp_path,
+            n_tori=2,
+            spacing=0.25,
+            major_radius=0.2,
+            minor_radius=0.075,
+            mesh_size=0.5,
+        )
+
+
+@pytest.mark.parametrize(
+    "G",
+    [
+        np.array([[1, 1, 1], [0, 0, 0], [0, 0, 0]]),
+        np.array([[2, 3], [0, 0]]),
+        np.array([[0, -1, -1, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, -1, 0]]),
+    ],
+)
+def test_integer_null_space(unit_sd_1d, G):
+    poin = pg.Poincare(pg.as_mdg(unit_sd_1d))
+    coeffs = poin.integer_null_space(G)
+
+    assert coeffs.dtype == int
+    assert np.all(G @ coeffs == 0)
+    assert np.all(np.gcd.reduce(coeffs, axis=0) == 1)
