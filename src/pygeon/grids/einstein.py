@@ -5,12 +5,11 @@ from typing import Dict, List, Tuple
 
 import numpy as np
 import porepy as pp
-import scipy.sparse as sps
 
 import pygeon as pg
 
 
-class EinSteinGrid(pg.Grid):
+class EinSteinGrid(pg.PolygonGrid):
     """Build the EinStein grid from an svg file that has been generated from
     https://cs.uwaterloo.ca/~csk/hat/app.html
     """
@@ -31,11 +30,11 @@ class EinSteinGrid(pg.Grid):
         self.poly_list: List[np.ndarray] = []
         self.poly_adder(*self.root)
 
-        # build the connectivity of the grid
-        coords, cell_faces, face_nodes = self.build_connectivity()
+        # build the polygons of the grid
+        coords, cell_nodes = self.build_polygons()
 
         # build the grid
-        super().__init__(2, coords, face_nodes, cell_faces, "EinSteinGrid")
+        super().__init__(coords, [cell_nodes], "EinSteinGrid")
 
     def add_hanging_node(self) -> None:
         """
@@ -45,20 +44,17 @@ class EinSteinGrid(pg.Grid):
         for key, p in self.poly.items():
             self.poly[key] = np.insert(p, 3, 0.5 * (p[:, 2] + p[:, 3]), axis=1)
 
-    def build_connectivity(self) -> Tuple[np.ndarray, sps.csc_array, sps.csc_array]:
+    def build_polygons(self) -> Tuple[np.ndarray, np.ndarray]:
         """
-        Build the connectivity of the grid.
+        Build the nodes and the polygons of the grid.
 
         Returns:
-            tuple[np.ndarray, sps.csc_array, sps.csc_array]: A tuple containing the
-            following:
+            tuple[np.ndarray, np.ndarray]: A tuple containing the following:
 
             - coords (np.ndarray): The rescaled points of the polygons in the unit
               square.
-            - cell_faces (sps.csc_array): The sparse matrix representing the
-              cell-face relations.
-            - face_nodes (sps.csc_array): The sparse matrix representing the
-              face-nodes relations.
+            - cell_nodes (np.ndarray): The nodes of each polygon in counterclockwise
+              order, of shape (num_nodes_per_cell, num_cells).
         """
         # rescale the points of the polygons to be in the unit square
         all_pts = self.rescale()
@@ -76,9 +72,7 @@ class EinSteinGrid(pg.Grid):
             if not ccw:
                 cell_nodes[cell] = nodes[::-1]
 
-        face_nodes, cell_faces = pg.polygon_connectivity([cell_nodes.T])
-
-        return coords, cell_faces, face_nodes
+        return coords, cell_nodes.T
 
     def rescale(self) -> np.ndarray:
         """

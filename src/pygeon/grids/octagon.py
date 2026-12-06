@@ -1,12 +1,11 @@
 """Module for the octagon grid."""
 
 import numpy as np
-import scipy.sparse as sps
 
 import pygeon as pg
 
 
-class OctagonGrid(pg.Grid):
+class OctagonGrid(pg.PolygonGrid):
     """
     A structured grid with octagons and squares in the interior
     and triangles near the boundary.
@@ -32,9 +31,9 @@ class OctagonGrid(pg.Grid):
             physdims = np.array([1.0, 1.0])
 
         nodes = self.compute_nodes(nx, physdims)
-        face_nodes, cell_faces = self.compute_connectivity(nx)
+        cell_nodes = self.compute_cell_nodes(nx)
 
-        super().__init__(2, nodes, face_nodes, cell_faces, name)
+        super().__init__(nodes, cell_nodes, name)
 
     def compute_nodes(self, nx: np.ndarray, physdims: dict | np.ndarray) -> np.ndarray:
         """
@@ -93,21 +92,16 @@ class OctagonGrid(pg.Grid):
 
         return nodes
 
-    def compute_connectivity(
-        self, nx: np.ndarray
-    ) -> tuple[sps.csc_array, sps.csc_array]:
+    def compute_cell_nodes(self, nx: np.ndarray) -> list[np.ndarray]:
         """
-        Compute the face-node and cell-face connectivity of the octagon grid.
-
-        Each cell is described by its nodes in counterclockwise order, from which
-        :func:`pygeon.polygon_connectivity` derives the faces and their orientations.
+        Compute the nodes of each cell in counterclockwise order, grouped by cell type.
 
         Args:
             nx (np.ndarray): The number of octagons in the x and y directions.
 
         Returns:
-            tuple[sps.csc_array, sps.csc_array]: The face-node and the cell-face
-            connectivity matrices.
+            list[np.ndarray]: For each cell type, the nodes of its cells, of shape
+            (num_nodes_per_cell, num_cells).
         """
         n_x, n_y = int(nx[0]), int(nx[1])
         n_hn = 2 * (n_y + 1) * n_x
@@ -150,6 +144,9 @@ class OctagonGrid(pg.Grid):
             ],
         ]
 
-        return pg.polygon_connectivity(
-            [np.array([np.ravel(n) for n in nodes]) for nodes in cell_types]
-        )
+        cell_nodes = []
+        for nodes in cell_types:
+            # One row per node of the cell type, one column per cell
+            cell_nodes.append(np.array([np.ravel(n) for n in nodes]))
+
+        return cell_nodes
