@@ -49,6 +49,12 @@ Run them locally before pushing: do not use the CI as the test runner. Line leng
 ## Code
 
 - Keep it minimal: no options, parameters or abstractions that are not needed.
+- Write code that a programmer with good, not expert, knowledge of Python, NumPy and
+  SciPy can follow: clear names, intermediate variables with a comment on what each
+  vectorized step computes, and no compact one-liners that chain several operations.
+  Keep it as efficient as possible: readability does not justify a loop over the
+  entities of a grid, and efficiency does not justify unreadable code when a clear
+  version is as fast.
 - Fix bugs at their root cause. Report the bugs found outside the scope of a change,
   and open an issue for each one that is not fixed.
 - Type hints on all function signatures, for the parameters and the return types.
