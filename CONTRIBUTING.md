@@ -14,6 +14,7 @@ has its own tests, which test the features of that file and only those.
   `test_lagrange2.py`.
 
 The tests that combine several source files are outside `tests/pygeon`: in
+`tests/consistency`, which check the properties shared by all the discretizations, in
 `tests/patch_tests`, which check the exactness of the discretizations where it is
 expected, and in `tests/tutorials`.
 

@@ -7,6 +7,16 @@ import sympy as sp
 
 import pygeon as pg
 
+# The discretizations without a lumped mass matrix
+no_lumped = (
+    pg.PwMConstants,
+    pg.PwMLinears,
+    pg.VecPwMConstants,
+    pg.VecPwMLinears,
+    pg.MatPwMConstants,
+    pg.VBDM1,
+)
+
 
 def test_broken_directional_derivative(discr, field, tilted_sd):
     # With u in the space and beta constant, both in the ambient coordinates,
@@ -64,6 +74,59 @@ def test_eval_at_cc(discr, unit_sd):
     assert np.allclose((Pi_child - Pi_super).data, 0)
 
 
+def test_mass_matrix(discr, unit_sd):
+    # The mass matrix is the one of the piecewise polynomials, after the projection
+    if isinstance(discr, (pg.VRT0, pg.VecVRT0)):
+        pytest.skip("The stabilization is not zero on simplices")
+
+    M_child = discr.assemble_mass_matrix(unit_sd)
+    M_super = pg.Discretization.assemble_mass_matrix(discr, unit_sd)
+
+    assert np.allclose((M_child - M_super).data, 0)
+
+
+def test_lumped_matrix(discr, unit_sd):
+    # The lumped matrix is the one of the piecewise polynomials, after the projection
+    if isinstance(discr, no_lumped):
+        pytest.skip("No lumped mass matrix")
+    if isinstance(discr, (pg.VDiscretization, pg.VecVRT0)):
+        pytest.skip("No lumped mass matrix of the piecewise monomials")
+    if isinstance(discr, (pg.RT0, pg.VecRT0, pg.NedelecR0)):
+        pytest.skip("The lumped matrix is not the one of the piecewise polynomials")
+
+    L_child = discr.assemble_lumped_matrix(unit_sd)
+    L_super = pg.Discretization.assemble_lumped_matrix(discr, unit_sd)
+
+    assert np.allclose((L_child - L_super).data, 0)
+
+
+def test_lumped_consistency(discr, unit_sd):
+    # The lumped and the full mass matrix give the same integrals of the constants
+    if isinstance(discr, no_lumped):
+        pytest.skip("No lumped mass matrix")
+    if isinstance(discr, (pg.RT0, pg.VecRT0, pg.VecVRT0, pg.NedelecR0)):
+        pytest.skip("The lumped matrix of the lowest order is not consistent")
+
+    value_shape = (pg.AMBIENT_DIM,) * discr.tensor_order
+    ones = discr.interpolate(unit_sd, lambda x: np.ones(value_shape + (x.shape[1],)))
+
+    integral_L = discr.assemble_lumped_matrix(unit_sd) @ ones
+    integral_M = discr.assemble_mass_matrix(unit_sd) @ ones
+
+    assert np.allclose(integral_L, integral_M)
+
+
+def test_stiffness_consistency(discr, unit_sd):
+    # The stiffness matrix is the one of the broken gradient
+    if not hasattr(discr, "assemble_grad_grad_matrix"):
+        pytest.skip("No grad-grad matrix")
+
+    stiff = discr.assemble_stiff_matrix(unit_sd)
+    grad_grad = discr.assemble_grad_grad_matrix(unit_sd)
+
+    assert np.allclose((stiff - grad_grad).data, 0)
+
+
 @pytest.mark.parametrize("tilted", [False, True])
 def test_interpolate_and_eval(discr, field, tilted, unit_sd, tilted_sd):
     # The functions are given in the ambient coordinates, and their evaluation at the
@@ -109,14 +172,6 @@ def test_inner_products_are_invariant_under_rotation(discr, field, unit_sd, requ
         "assemble_lumped_matrix_cosserat",
     ]
     methods = [method for method in methods if hasattr(discr, method)]
-    no_lumped = (
-        pg.PwMConstants,
-        pg.PwMLinears,
-        pg.VecPwMConstants,
-        pg.VecPwMLinears,
-        pg.MatPwMConstants,
-        pg.VBDM1,
-    )
     if isinstance(discr, no_lumped):
         methods = [method for method in methods if "lumped" not in method]
     if unit_sd.dim == 1:

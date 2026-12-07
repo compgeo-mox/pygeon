@@ -12,8 +12,8 @@ messages and PR texts are in English.
   Poincaré operators and spanning trees.
 - `src/pygeon/filters/`, `params/`, `utils/`, `viz/`: conversion from PorePy, data,
   helpers and plotting.
-- `tests/pygeon/`: the tests of the source files; `tests/patch_tests/` and
-  `tests/tutorials/`: the tests that combine them.
+- `tests/pygeon/`: the tests of the source files; `tests/consistency/`,
+  `tests/patch_tests/` and `tests/tutorials/`: the tests that combine them.
 - `docs/`: the documentation, with the report on the dofs in `docs/reports/dofs.md`.
 
 The grids of PyGeoN are PorePy grids converted with `pg.convert_from_pp`. Before
@@ -40,7 +40,8 @@ Run them locally before pushing: do not use the CI as the test runner. Line leng
   `tests/pygeon/a/test_b.py`, or in the folder `tests/pygeon/a/b/` for the files that
   define several discretizations. See `CONTRIBUTING.md`; `tests/test_structure.py`
   checks it and lists the current exceptions.
-- Tests that combine several source files go in `tests/patch_tests`.
+- Tests that run on all the discretizations go in `tests/consistency`, and the other
+  tests that combine several source files in `tests/patch_tests`.
 - A test compares the result with an exact value or with an independently computed
   one. The test of a fix fails without the fix.
 - Every assert has a message with the values that make it fail, unless the check is
