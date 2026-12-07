@@ -1,6 +1,7 @@
 """Module contains tests for the restriction operators."""
 
 import numpy as np
+import pytest
 import scipy.sparse as sps
 
 import pygeon as pg
@@ -36,6 +37,16 @@ def test_zero_tip_faces(mdg_embedded_frac_2d):
 
     assert np.sum(known) == P.shape[0] - 2
     np.testing.assert_array_equal(P.toarray(), known)
+
+
+@pytest.mark.parametrize("n_minus_k", [0, 1, 2, 3])
+def test_zero_tip_dofs_as_bmat(mdg, n_minus_k):
+    # The blocks are one per pair of subdomains, and form the full matrix
+    blocks = zero_tip_dofs(mdg, n_minus_k, as_bmat=True)
+    P = zero_tip_dofs(mdg, n_minus_k)
+
+    assert blocks.shape == (mdg.num_subdomains(), mdg.num_subdomains())
+    np.testing.assert_array_equal(sps.block_array(blocks).toarray(), P.toarray())
 
 
 def test_create_restriction():

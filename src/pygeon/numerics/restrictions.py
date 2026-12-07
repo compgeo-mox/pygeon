@@ -29,11 +29,6 @@ def zero_tip_dofs(
     """
     as_bmat = kwargs.get("as_bmat", False)
 
-    if n_minus_k == 0:
-        return sps.diags_array(np.ones(mdg.num_subdomain_cells()), dtype=int).tocsc()
-
-    s = "tip_" + get_codim_str(n_minus_k)
-
     # Pre-allocation of the block-matrix
     is_tip_dof = np.empty(
         shape=(mdg.num_subdomains(), mdg.num_subdomains()), dtype=sps.csc_array
@@ -42,9 +37,14 @@ def zero_tip_dofs(
         if sd.dim >= n_minus_k:
             # Get indice (node_numbers) in grid_bucket
             node_nr = mdg.subdomains().index(sd)
+            # There are no tip cells, the other entities are tagged on the grid
+            if n_minus_k == 0:
+                is_tip = np.zeros(sd.num_cells, dtype=bool)
+            else:
+                is_tip = sd.tags["tip_" + get_codim_str(n_minus_k)]
             # Add the sparse matrix
             is_tip_dof[node_nr, node_nr] = sps.diags_array(
-                np.logical_not(sd.tags[s]), dtype=int
+                np.logical_not(is_tip), dtype=int
             )
 
     pg.bmat.replace_nones_with_zeros(is_tip_dof)
