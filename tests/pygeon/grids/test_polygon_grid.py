@@ -1,6 +1,7 @@
 """Tests for the grids of polygons."""
 
 import numpy as np
+import pytest
 
 import pygeon as pg
 
@@ -22,6 +23,17 @@ def test_two_triangles():
 
     sd.compute_geometry()
     assert np.allclose(sd.cell_volumes, 0.5)
+
+
+def test_unused_nodes():
+    # The two triangles of test_two_triangles, plus a last node that is in no cell
+    nodes = np.array(
+        [[0.0, 1.0, 1.0, 0.0, 2.0], [0.0, 0.0, 1.0, 1.0, 2.0], np.zeros(5)]
+    )
+    cell_nodes = np.array([[0, 0], [1, 2], [2, 3]])
+
+    with pytest.raises(ValueError):
+        pg.PolygonGrid(nodes, [cell_nodes])
 
 
 def test_mixed_cells():

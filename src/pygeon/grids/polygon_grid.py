@@ -21,9 +21,20 @@ class PolygonGrid(pg.Grid):
             nodes (np.ndarray): The node coordinates, of shape (3, num_nodes).
             cell_nodes (list[np.ndarray]): Groups of cells with the same number of
                 nodes. Each array has shape (num_nodes_per_cell, num_cells) and lists
-                the nodes of each cell in counterclockwise order.
+                the nodes of each cell in counterclockwise order. Every node must be a
+                vertex of at least one cell.
             name (str): Name of grid.
+
+        Raises:
+            ValueError: If a node is not a vertex of any cell.
         """
+        # Every node must be a vertex of a cell
+        node_is_in_cn = np.zeros(nodes.shape[1], dtype=bool)
+        for group in cell_nodes:
+            node_is_in_cn[group.ravel()] = True
+        if not np.all(node_is_in_cn):
+            raise ValueError("Every node must be a vertex of at least one cell.")
+
         face_nodes, cell_faces = self.compute_connectivity(cell_nodes)
         super().__init__(2, nodes, face_nodes, cell_faces, name)
 
@@ -36,8 +47,7 @@ class PolygonGrid(pg.Grid):
         The faces are the edges between consecutive nodes of each cell, numbered in
         lexicographic order of their (lower, higher) node indices. A face has positive
         orientation in a cell if the counterclockwise edge runs from the lower to the
-        higher node index. Within each cell, the faces are stored in counterclockwise
-        order.
+        higher node index.
 
         Args:
             cell_nodes (list[np.ndarray]): Groups of cells with the same number of
