@@ -55,9 +55,6 @@ def test_cochain_property(discr, unit_sd):
 
 
 def test_eval_at_cc(discr, unit_sd):
-    if isinstance(discr, pg.VBDM1):
-        pytest.skip("No evaluation at the cell centers")
-
     Pi_child = discr.eval_at_cell_centers(unit_sd)
     Pi_super = pg.Discretization.eval_at_cell_centers(discr, unit_sd)
 
@@ -69,9 +66,6 @@ def test_interpolate_and_eval(discr, field, tilted, unit_sd, tilted_sd):
     # The functions are given in the ambient coordinates, and their evaluation at the
     # cell centers is in the ambient coordinates as well, projected on the plane of
     # the grid: f for a scalar, P f for a vector and P F P for a matrix
-    if isinstance(discr, pg.VBDM1):
-        pytest.skip("No evaluation at the cell centers")
-
     sd = tilted_sd if tilted else unit_sd
     P = sd.rotation_matrix.T @ sd.rotation_matrix
 
@@ -88,16 +82,12 @@ def test_interpolate_and_eval(discr, field, tilted, unit_sd, tilted_sd):
     assert np.allclose(eval_h, known.reshape((-1, sd.num_cells)).ravel())
 
 
-def test_inner_products_are_invariant_under_rotation(discr, field, unit_sd, request):
+def test_inner_products_are_invariant_under_rotation(discr, field, unit_sd):
     # Rotating the grid by Q, a field f to f(Q^T x), Q f(Q^T x) or Q f(Q^T x) Q^T for
     # a scalar, a vector or a matrix, and the tensor K to Q K Q^T, the inner products
     # of the interpolants do not change, since all the data are given in the ambient
     # coordinates. The matrices themselves change, unless the dofs do not depend on
     # the orientation of the grid, as the fluxes of the H(div) spaces
-    if isinstance(discr, pg.VBDM1):
-        request.applymarker(
-            pytest.mark.xfail(reason="Wrong on grids out of the xy plane, see #391")
-        )
 
     # The inner products of the discretization, without the ones not implemented
     methods = [
@@ -174,10 +164,8 @@ def check_methods_on_grid(discr: pg.Discretization, sd: pg.Grid) -> None:
     interp = discr.interpolate(sd, func)
     assert interp.shape == (ndof,), f"interpolant {interp.shape}, ndof {ndof}"
 
-    # VBDM1 does not implement the evaluation at the cell centers, in any dimension
-    if not isinstance(discr, pg.VBDM1):
-        eval_cc = discr.eval_at_cell_centers(sd)
-        assert eval_cc.shape[1] == ndof, f"evaluation {eval_cc.shape}, ndof {ndof}"
+    eval_cc = discr.eval_at_cell_centers(sd)
+    assert eval_cc.shape[1] == ndof, f"evaluation {eval_cc.shape}, ndof {ndof}"
 
 
 def test_methods_on_dims(discr, unit_sd):

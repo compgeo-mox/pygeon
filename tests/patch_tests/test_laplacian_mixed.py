@@ -69,6 +69,36 @@ def test_linear_distribution(discr, unit_sd, use_lumped):
     assert np.allclose(q, known_q)
 
 
+def test_linear_flux_vbdm1(unit_poly_sd):
+    # The gradient of a quadratic pressure is in the space, also on polygonal cells
+    def q_func(x):
+        return np.array([2 * x[0] + x[1], x[0] + 1, 0 * x[0]])
+
+    discr_q = pg.VBDM1("test")
+    discr_p = pg.PwMConstants("test")
+    known_q = discr_q.interpolate(unit_poly_sd, q_func)
+
+    # assemble the saddle point problem
+    face_mass = discr_q.assemble_mass_matrix(unit_poly_sd)
+    cell_mass = discr_p.assemble_mass_matrix(unit_poly_sd)
+    div = cell_mass @ discr_q.assemble_diff_matrix(unit_poly_sd)
+
+    spp = sps.block_array([[face_mass, -div.T], [div, None]]).tocsc()
+    rhs = np.concatenate((np.zeros(known_q.size), div @ known_q))
+
+    # impose the flux on the whole boundary, and the pressure in the first cell
+    b_faces = unit_poly_sd.tags["domain_boundary_faces"]
+    first_cell = np.arange(unit_poly_sd.num_cells) == 0
+    ess_dofs = np.concatenate((np.tile(b_faces, 2), first_cell))
+    ess_vals = np.concatenate((known_q, np.zeros(unit_poly_sd.num_cells)))
+
+    ls = pg.LinearSystem(spp, rhs)
+    ls.flag_ess_bc(ess_dofs, ess_vals)
+    q = ls.solve()[: known_q.size]
+
+    assert np.allclose(q, known_q), f"Largest error {np.max(np.abs(q - known_q))}"
+
+
 def test_convergence_2D(discr):
     # Provide the solution
     def q_func(x):
