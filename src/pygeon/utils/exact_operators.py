@@ -447,7 +447,8 @@ def to_callable(
         Callable[[np.ndarray], np.ndarray]: The function evaluating the expression.
 
     Raises:
-        ValueError: If the expression depends on the time and no t is given.
+        ValueError: If the expression depends on the time and no t is given, or if it
+            is neither a scalar, nor a vector or a matrix in the ambient coordinates.
     """
     symbols = coordinates()
 
@@ -461,11 +462,12 @@ def to_callable(
 
     if isinstance(expression, sp.MatrixBase):
         shape = expression.shape
-        assert shape in ((pg.AMBIENT_DIM, 1), (pg.AMBIENT_DIM, pg.AMBIENT_DIM)), (
-            f"A vector of {pg.AMBIENT_DIM} components or a {pg.AMBIENT_DIM} by "
-            f"{pg.AMBIENT_DIM} matrix is expected, in the ambient coordinates, while "
-            f"the expression has shape {shape}."
-        )
+        if shape not in ((pg.AMBIENT_DIM, 1), (pg.AMBIENT_DIM, pg.AMBIENT_DIM)):
+            raise ValueError(
+                f"A vector of {pg.AMBIENT_DIM} components or a {pg.AMBIENT_DIM} by "
+                f"{pg.AMBIENT_DIM} matrix is expected, in the ambient coordinates, "
+                f"while the expression has shape {shape}."
+            )
         if shape[1] == 1:  # a vector
             shape = (pg.AMBIENT_DIM,)
         entries = [sp.lambdify(symbols, entry, "numpy") for entry in expression]

@@ -428,12 +428,16 @@ class Discretization(abc.ABC):
 
         Returns:
             sps.csc_array: The directional derivative matrix.
+
+        Raises:
+            NotImplementedError: If the discretization is matrix-valued.
         """
-        assert self.tensor_order < pg.MATRIX, (
-            f"The broken directional derivative is only implemented for scalar- and "
-            f"vector-valued discretizations, while {type(self).__name__} has tensor "
-            f"order {self.tensor_order}."
-        )
+        if self.tensor_order >= pg.MATRIX:
+            raise NotImplementedError(
+                f"The broken directional derivative is only implemented for scalar- "
+                f"and vector-valued discretizations, while {type(self).__name__} has "
+                f"tensor order {self.tensor_order}."
+            )
 
         grad_space = self.get_broken_grad_discr()(self.keyword)
         dot = grad_space.assemble_dot_product(sd, vector_field)
