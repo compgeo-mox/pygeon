@@ -4,13 +4,17 @@ from functools import wraps
 from typing import Any, Callable, TypeVar
 from weakref import WeakKeyDictionary
 
+import pygeon as pg
+
 T = TypeVar("T")
 
 # the dictionaries of all the decorated methods, to drop the results of a grid
 _caches: list[WeakKeyDictionary] = []
 
 
-def weak_cache(method: Callable[[Any, Any], T]) -> Callable[[Any, Any], T]:
+def weak_cache(
+    method: Callable[[Any, "pg.Grid"], T],
+) -> Callable[[Any, "pg.Grid"], T]:
     """
     Cache the result of a method of a discretization for each grid and class of the
     discretization, in place of functools.cache.
@@ -31,7 +35,7 @@ def weak_cache(method: Callable[[Any, Any], T]) -> Callable[[Any, Any], T]:
     _caches.append(cache)
 
     @wraps(method)
-    def wrapped(self, sd):
+    def wrapped(self: Any, sd: "pg.Grid") -> T:
         results = cache.setdefault(sd, {})
         cls = type(self)
         if cls not in results:
@@ -41,7 +45,7 @@ def weak_cache(method: Callable[[Any, Any], T]) -> Callable[[Any, Any], T]:
     return wrapped
 
 
-def clear_weak_cache(sd: Any) -> None:
+def clear_weak_cache(sd: "pg.Grid") -> None:
     """
     Drop the cached results of a grid from all the methods decorated with
     :func:`pygeon.utils.weak_cache.weak_cache`, e.g. when its geometry is recomputed.

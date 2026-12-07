@@ -34,7 +34,7 @@ class TPSA(pg.FiniteVolumeDiscretization):
     dims = (2, 3)
     """Dimensions of the grids on which the discretization is defined"""
 
-    def __init__(self, keyword=pg.UNITARY_DATA) -> None:
+    def __init__(self, keyword: str = pg.UNITARY_DATA) -> None:
         """
         Initialize the TPSA object.
 
