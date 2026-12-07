@@ -1,12 +1,11 @@
 """Module for poincare operators."""
 
-from typing import Callable, List, Tuple, cast
+from typing import Callable, cast
 
 import networkx as nx
 import numpy as np
-import scipy.integrate as spi
-import scipy.linalg as spla
 import scipy.sparse as sps
+import sympy as sp
 
 import pygeon as pg
 from pygeon.numerics.differentials import exterior_derivative as diff
@@ -15,8 +14,8 @@ from pygeon.numerics.innerproducts import mass_matrix
 
 class Poincare:
     """
-    Class for generating Poincaré operators p and q that satisfy :math:`pd + dp
-    + q = I` with d the exterior derivative, following the construction from
+    Class for generating Poincaré operators p and q that satisfy :math:`pd + dp + q = I`
+    with d the exterior derivative, following the construction from
     https://arxiv.org/abs/2410.08830.
     """
 
@@ -74,7 +73,9 @@ class Poincare:
             sps.csc_array((bar.size, 0), dtype=int) for bar in self.bar_spaces
         ]
 
-    def flag_edges_3d(self, keep_node: np.ndarray | None = None) -> np.ndarray:
+    def flag_edges_3d(
+        self, keep_node: np.ndarray | None = None, root: int | None = None
+    ) -> np.ndarray:
         """
         Flags the edges of the grid that form a spanning tree of the nodes.
 
@@ -83,6 +84,8 @@ class Poincare:
         Args:
             keep_node (np.ndarray | None): The nodes to include in the tree, as a mask.
                 Defaults to None, all the nodes.
+            root (int | None): The node from which the tree is grown. Defaults to None,
+                the central node.
 
         Returns:
             np.ndarray: Boolean array with flagged edges.
@@ -90,27 +93,58 @@ class Poincare:
         if keep_node is None:
             keep_node = np.ones(self.mdg.num_subdomain_peaks())
 
+        if root is None:
+            root = self.find_central_node()
+
         grad = pg.grad(self.mdg) * keep_node
         incidence = grad.T @ grad
 
-        root = self.find_central_node()
-
         tree = sps.csgraph.breadth_first_tree(incidence, root, directed=False)
-        c_start, c_end, _ = sps.find(tree)
-
-        rows = np.hstack((c_start, c_end))
-        cols = np.hstack([np.arange(c_start.size)] * 2)
-        vals = np.ones_like(rows)
-        shape = (grad.shape[1], tree.nnz)
-        edge_finder = abs(grad) @ sps.csc_array((vals, (rows, cols)), shape=shape)
-
-        edge, _, nr_common_nodes = sps.find(edge_finder)
-        tree_edges = edge[nr_common_nodes == 2]
+        tree_edges = self.find_tree_edges(grad, tree)
 
         flagged_edges = np.ones(grad.shape[0], dtype=bool)
         flagged_edges[tree_edges] = False
 
         return flagged_edges
+
+    def find_tree_edges(
+        self, incidence: sps.csc_array, tree: sps.csr_array
+    ) -> np.ndarray:
+        """
+        Finds the mesh entities that connect the vertex pairs of a tree.
+
+        Args:
+            incidence (sps.csc_array): The incidence matrix between the mesh entities
+                (rows) and the vertices of the tree (columns), e.g. the gradient.
+            tree (sps.csr_array): The tree, as a graph on the vertices.
+
+        Returns:
+            np.ndarray: Indices of the mesh entities in the tree.
+        """
+        c_start, c_end, _ = sps.find(tree)
+
+        rows = np.hstack((c_start, c_end))
+        cols = np.hstack([np.arange(c_start.size)] * 2)
+        vals = np.ones_like(rows)
+        shape = (incidence.shape[1], tree.nnz)
+        finder = abs(incidence) @ sps.csc_array((vals, (rows, cols)), shape=shape)
+
+        # An entity connects a vertex pair if it is incident to both vertices
+        entity, _, nr_common_vertices = sps.find(finder)
+
+        return entity[nr_common_vertices == 2]
+
+    def concatenate_tags(self, tag: str) -> np.ndarray:
+        """
+        Concatenates a tag over all subdomains of the mixed-dimensional grid.
+
+        Args:
+            tag (str): The name of the tag, e.g. "domain_boundary_faces".
+
+        Returns:
+            np.ndarray: The concatenated tag.
+        """
+        return np.concatenate([sd.tags[tag] for sd in self.mdg.subdomains()])
 
     def find_central_node(self) -> int:
         """
@@ -140,12 +174,10 @@ class Poincare:
         """
         Removes fracture tips from the subspaces.
 
-        These are essential boundary conditions and therefore do not appear in the
-        bar or zero spaces.
+        These are essential boundary conditions and therefore do not appear in the bar
+        or zero spaces.
         """
-        tip_ridges = np.concatenate(
-            [sd.tags["tip_ridges"] for sd in self.mdg.subdomains()]
-        )
+        tip_ridges = self.concatenate_tags("tip_ridges")
         self.bar_spaces[self.dim - 2][tip_ridges] = False
         tips_in_zer = np.count_nonzero(self.zer_spaces[self.dim - 2][tip_ridges])
         assert tips_in_zer == 0, (
@@ -153,9 +185,7 @@ class Poincare:
             f"they are essential boundary conditions."
         )
 
-        tip_faces = np.concatenate(
-            [sd.tags["tip_faces"] for sd in self.mdg.subdomains()]
-        )
+        tip_faces = self.concatenate_tags("tip_faces")
         tips_in_bar = np.count_nonzero(self.bar_spaces[self.dim - 1][tip_faces])
         assert tips_in_bar == 0, (
             f"{tips_in_bar} tip faces of the fractures are in the bar space, while "
@@ -170,8 +200,8 @@ class Poincare:
         # We first compute the cohomology of the face-based forms
         self.compute_face_cohomology()
 
-        # A quick dimension check to see if the domain spaces already have the
-        # same dimension as the range spaces.
+        # A quick dimension check to see if the domain spaces already have the same
+        # dimension as the range spaces.
         dim_diff = self.get_subspace_dim_differences()
 
         # A ridge cohomology calculation is needed if the dimensions don't match.
@@ -179,7 +209,7 @@ class Poincare:
             self.compute_ridge_cohomology()
             self.recompute_edge_subspaces()
 
-        # With these spaces defined, we can
+        # With these spaces defined, we can define the nodal cohomology space
         self.compute_node_cohomology()
 
         dim_diff = self.get_subspace_dim_differences()
@@ -197,9 +227,9 @@ class Poincare:
         Returns the dimension mismatch between the bar and zero spaces.
 
         The entries correspond to the difference between the number of degrees of
-        freedom in the bar space and in the complementary zero space for each
-        form order, excluding the top-dimensional space. A nonzero value signals
-        that cohomology still needs to be accounted for.
+        freedom in the bar space and in the complementary zero space for each form
+        order, excluding the top-dimensional space. A nonzero value signals that
+        cohomology still needs to be accounted for.
 
         Returns:
             np.ndarray: Vector of dimension differences for each form order.
@@ -215,14 +245,14 @@ class Poincare:
         """
         Computes the topological cycles associated with face-based cohomology.
 
-        The method identifies closed surface components that correspond to holes in
-        the domain and moves one representative face from the zero space into the
-        cohomology space for each independent class.
+        The method identifies closed surface components that correspond to holes in the
+        domain and moves one representative face from the zero space into the cohomology
+        space for each independent class.
         """
         k = self.dim - 1
 
-        # The zero space includes a cycle in 2D or a closed surface in 3D.
-        # We find these cycles by pruning the graph.
+        # The zero space includes a cycle in 2D or a closed surface in 3D. We find these
+        # cycles by pruning the graph.
         curl = pg.curl(self.mdg)
         curl *= self.zer_spaces[k][:, None]
 
@@ -232,16 +262,11 @@ class Poincare:
         if not np.any(surface):
             return
 
-        # We need to identify the surfaces that surround each hole. For that, we
-        # need to add the holes as cells in an extended div matrix. We first
-        # find the number of closed boundaries by using the face-ridge
-        # connectivity on the boundary.
-        bdry_faces = np.concatenate(
-            [sd.tags["domain_boundary_faces"] for sd in self.mdg.subdomains()]
-        )
-        bdry_ridges = np.concatenate(
-            [sd.tags["domain_boundary_ridges"] for sd in self.mdg.subdomains()]
-        )
+        # We need to identify the surfaces that surround each hole. For that, we need to
+        # add the holes as cells in an extended div matrix. We first find the number of
+        # closed boundaries by using the face-ridge connectivity on the boundary.
+        bdry_faces = self.concatenate_tags("domain_boundary_faces")
+        bdry_ridges = self.concatenate_tags("domain_boundary_ridges")
         div_bdry = pg.restrict_csc_array(pg.curl(self.mdg), bdry_faces, bdry_ridges)
         incidence = div_bdry @ div_bdry.T
         n_components, ids = sps.csgraph.connected_components(incidence)
@@ -265,9 +290,8 @@ class Poincare:
                     np.logical_and(sub_bdry[sub_1], sub_bdry[sub_2])
                 )
 
-        # Create a tree that connects the subdomains. Using the tree, we can
-        # move one face from each closed surface from the zero space to the
-        # cohomology space
+        # Create a tree that connects the subdomains. Using the tree, we can move one
+        # face from each closed surface from the zero space to the cohomology space
         sub_tree = sps.csgraph.breadth_first_tree(connectivity, 0, directed=False)
         for sub_i, sub_j, _ in zip(*sps.find(sub_tree)):
             face = np.argmax(np.logical_and(sub_bdry[sub_i], sub_bdry[sub_j]))
@@ -282,9 +306,9 @@ class Poincare:
         """
         Prunes a graph until only the closed surfaces surrounding holes remains.
 
-        The procedure iteratively removes vertices and edges that are not part of
-        the boundary manifold. The surviving rows indicate the incidence entries
-        forming the relevant closed surface.
+        The procedure iteratively removes vertices and edges that are not part of the
+        boundary manifold. The surviving rows indicate the incidence entries forming the
+        relevant closed surface.
 
         Args:
             incidence (sps.csc_array): Incidence matrix of the graph.
@@ -295,7 +319,7 @@ class Poincare:
             closed-surface faces.
         """
         incidence = incidence.astype(bool)
-        for _ in np.arange(incidence.shape[0]):
+        for _ in range(incidence.shape[0]):
             n_edges_of_node = incidence.sum(axis=0)
             incidence *= n_edges_of_node > 1
 
@@ -306,8 +330,8 @@ class Poincare:
             if np.all(keep_edge):
                 break
         else:
-            # I was not able to construct an unprunable graph, but let's keep
-            # this safegaurd in place anyways.
+            # I was not able to construct an unprunable graph, but let's keep this
+            # safeguard in place anyway.
             raise RuntimeError(
                 "Could not prune graph to a surface."
             )  # pragma: no cover
@@ -350,18 +374,12 @@ class Poincare:
         Computes cohomology classes associated with boundary ridge cycles.
 
         This is only needed in 3D when the face cohomology does not yet match the
-        zero-space dimension. The method builds boundary node cycles and converts
-        them to ridge-based homology representatives.
+        zero-space dimension. The method builds boundary node cycles and converts them
+        to ridge-based homology representatives.
         """
-        bdry_faces = np.concatenate(
-            [sd.tags["domain_boundary_faces"] for sd in self.mdg.subdomains()]
-        )
-        bdry_ridges = np.concatenate(
-            [sd.tags["domain_boundary_ridges"] for sd in self.mdg.subdomains()]
-        )
-        bdry_nodes = np.concatenate(
-            [sd.tags["domain_boundary_nodes"] for sd in self.mdg.subdomains()]
-        )
+        bdry_faces = self.concatenate_tags("domain_boundary_faces")
+        bdry_ridges = self.concatenate_tags("domain_boundary_ridges")
+        bdry_nodes = self.concatenate_tags("domain_boundary_nodes")
 
         # Compute the boundary divergence and curl
         div = pg.restrict_csc_array(pg.curl(self.mdg), bdry_faces, bdry_ridges)
@@ -379,7 +397,7 @@ class Poincare:
         cycle_basis = sps.lil_array(
             (self.mdg.num_subdomain_ridges(), len(node_cycles)), dtype=int
         )
-        ridge_inds = np.nonzero(bdry_ridges)[0]
+        ridge_inds = np.flatnonzero(bdry_ridges)
 
         for ind, cycle in enumerate(node_cycles):
             edge_cycle = self.compute_edge_cycle(cycle, face_nodes)
@@ -404,7 +422,7 @@ class Poincare:
 
     def compute_bdry_node_cycles(
         self, div: sps.csc_array, curl: sps.csc_array
-    ) -> List[np.ndarray]:
+    ) -> list[np.ndarray]:
         """
         Finds independent cycles in the boundary graph expressed by node indices.
 
@@ -413,8 +431,8 @@ class Poincare:
             curl (sps.csc_array): The boundary curl operator.
 
         Returns:
-            list[np.ndarray]: A list of node cycles, one for each independent
-            boundary cycle.
+            list[np.ndarray]: A list of node cycles, one for each independent boundary
+            cycle.
         """
         # Compute the number of connected components of the boundary
         incidence = div @ div.T
@@ -432,24 +450,9 @@ class Poincare:
                 loc_incidence, start_cell, directed=False
             )
 
-            # Find the mesh edges that correspond to tree edges
-            c_start, c_end, _ = sps.find(tree)
-            rows = np.hstack((c_start, c_end))
-            cols = np.hstack([np.arange(c_start.size)] * 2)
-            vals = np.ones_like(rows)
-
-            face_finder = abs(div.T) @ sps.csc_array(
-                (vals, (rows, cols)), shape=(div.shape[0], tree.nnz)
-            )
-            # We are only interested in the entries 2, because that means both
-            # c_start and c_end coincide.
-            face_finder.data = face_finder.data == 2
-            face_finder.eliminate_zeros()
-            face = sps.find(face_finder)[0]
-
-            # Flag the relevant mesh edges in the grid
+            # Flag the mesh edges that correspond to tree edges
             cotree_faces = np.zeros(div.shape[1], dtype=bool)
-            cotree_faces[face] = True
+            cotree_faces[self.find_tree_edges(div.T, tree)] = True
 
             # Find the edges on the cycles
             relevant_faces = (bdry_cells @ abs(div)).astype(bool)
@@ -474,8 +477,8 @@ class Poincare:
 
         Args:
             cycle (np.ndarray): Ordered node indices forming a cycle.
-            face_nodes (sps.lil_array): Incidence matrix mapping boundary faces to
-                their nodes.
+            face_nodes (sps.lil_array): Incidence matrix mapping boundary faces to their
+                nodes.
 
         Returns:
             np.ndarray: Indices of the boundary edges belonging to the cycle.
@@ -521,11 +524,11 @@ class Poincare:
 
         # Fill the even entries with grid nodes
         extended_cycle = np.append(node_cycle, node_cycle[0])
-        nodes = np.where(bdry_nodes)[0]
+        nodes = np.flatnonzero(bdry_nodes)
         U[:, ::2] = self.top_sd.nodes[:, nodes[extended_cycle]]
 
-        # Find an adjacent 3D cell for each boundary ridge
-        # and fill the odd entries with the cell centers
+        # Find an adjacent 3D cell for each boundary ridge and fill the odd entries with
+        # the cell centers
         adj_faces = abs(pg.curl(self.mdg)[:, bdry_ridges])
         adjacency = abs(pg.div(self.mdg)) @ adj_faces[:, edge_cycle]
         adjacency = adjacency.tocsc()
@@ -558,6 +561,11 @@ class Poincare:
 
         Returns:
             np.ndarray: Coordinates of the shifted polygon in the domain.
+
+        Raises:
+            RuntimeError: If the walk around a node does not reach the next edge of the
+                cycle, which happens if the boundary surface touches itself at that
+                node.
         """
         # For the shifted polygon, we loop around the adjacent triangles
         faces = []
@@ -568,9 +576,21 @@ class Poincare:
         # Save a copy of cell_faces for fast column slicing
         cf_csc = cell_faces.tocsc()
 
+        # Each step moves to the next node or crosses an edge around the current node,
+        # so the number of steps is bounded by the number of nodes and their edges
+        max_steps = 2 * (len(cycle) + face_nodes[cycle, :].nnz)
+        n_steps = 0
+
         ind = 0
 
         while ind <= len(cycle):
+            n_steps += 1
+            if n_steps > max_steps:
+                raise RuntimeError(
+                    f"The walk around node {node} does not reach the next edge of "
+                    f"the cycle. The boundary surface probably touches itself there."
+                )
+
             if face == edge_cycle[ind % len(cycle)]:
                 # If the next edge is on the surface, we move to the next node
                 ind += 1
@@ -583,8 +603,8 @@ class Poincare:
                 cf = cell_faces[face, :].col
                 cell = cf[cf != cell][0]
 
-            # Move to the unique other face that is adjacent
-            # to the current cell and node
+            # Move to the unique other face that is adjacent to the current cell and
+            # node
             cf = (cf_csc[:, cell] * face_nodes[node, :]).indices
             face = cf[cf != face][0]
 
@@ -598,9 +618,7 @@ class Poincare:
 
         return P
 
-    def compute_linking_number(
-        self, U: np.ndarray, P: np.ndarray, n_points: int = 5
-    ) -> float:
+    def compute_linking_number(self, U: np.ndarray, P: np.ndarray) -> int:
         r"""
         Computes the linking number of two closed polygons U and P.
 
@@ -608,111 +626,124 @@ class Poincare:
 
         .. math::
 
-            \frac{1}{4 \pi} \int_P \int_U \frac{Z \cdot (x - y)}{|x - y|^3}
+            \frac{1}{4 \pi} \int_P \int_U \frac{(dx \times dy) \cdot (x - y)}{|x - y|^3}
 
-        where :math:`x(\alpha)` traces P, :math:`y(\beta)` traces U, and :math:`Z` is
-        the cross product of the two segment tangents. The result is rounded to the
-        closest integer when it is within 0.25 from it; otherwise the number of
-        quadrature points is doubled, up to 16.
+        where :math:`x` traces P and :math:`y` traces U. For two straight segments, the
+        integral equals the signed solid angle :math:`\Omega` of the quadrilateral
+        spanned by their endpoints, divided by :math:`4 \pi`. We evaluate it exactly
+        with the formula of Klenin and Langowski (Biopolymers 54, 2000):
+
+        .. math::
+
+            \Omega = \operatorname{sign}((r_{34} \times r_{12}) \cdot r_{13})
+            \sum_{m = 1}^4 \arcsin(n_m \cdot n_{m + 1})
+
+        Here, :math:`r_1 r_2` is a segment of U, :math:`r_3 r_4` is a segment of P,
+        :math:`r_{ab} = r_b - r_a`, and :math:`n_1, \ldots, n_4` are the normalized
+        cross products :math:`r_{13} \times r_{14}`, :math:`r_{14} \times r_{24}`,
+        :math:`r_{24} \times r_{23}`, and :math:`r_{23} \times r_{13}`, with
+        :math:`n_5 = n_1`.
 
         Args:
             U (np.ndarray): The vertices of the first polygon, of shape (3, n).
             P (np.ndarray): The vertices of the second polygon, of shape (3, m).
-            n_points (int): The number of quadrature points on each segment of U.
 
         Returns:
-            float: The linking number.
+            int: The linking number.
 
         Raises:
-            RuntimeError: If the integral is not close to an integer with 16 quadrature
-                points.
+            RuntimeError: If the result is not an integer, which happens if the polygons
+                are not closed or if they intersect.
         """
-        integral = 0.0
+        # All segment pairs are handled at once. The arrays are indexed by i for the
+        # spatial dimension, j for the segments of U, and l for the segments of P.
+        r1 = U[:, :-1, None]
+        r2 = U[:, 1:, None]
+        r3 = P[:, None, :-1]
+        r4 = P[:, None, 1:]
 
-        # Loop over segments of U
-        for i in range(U.shape[1] - 1):
-            Z = np.cross(P[:, 1:] - P[:, :-1], U[:, i + 1] - U[:, i], axis=0)
+        r13 = r3 - r1
+        r14 = r4 - r1
+        r23 = r3 - r2
+        r24 = r4 - r2
 
-            # Loop over segments of P
-            for j in range(P.shape[1] - 1):
-                # tangent vector of the P segment (constant over alpha)
-                tau = P[:, j + 1] - P[:, j]
-                tau_sqrd = tau @ tau
+        # The unit normals of the four faces, of shape (i, j, l). A face is degenerate
+        # if the segments are coplanar, in which case the sign below is zero.
+        normals = []
+        for a, b in [(r13, r14), (r14, r24), (r24, r23), (r23, r13)]:
+            n = np.cross(a, b, axis=0)
+            norm = np.sqrt(np.einsum("ijl,ijl->jl", n, n))
+            normals.append(np.divide(n, norm, out=np.zeros_like(n), where=norm > 0))
 
-                def inner(beta: np.ndarray) -> np.ndarray:
-                    """Closed-form alpha-integral."""
-                    # y-values, given beta
-                    y = np.outer(U[:, i], 1 - beta) + np.outer(U[:, i + 1], beta)
+        # The solid angle of each segment pair, of shape (j, l)
+        omega = np.zeros(r13.shape[1:])
+        for n_m, n_next in zip(normals, normals[1:] + normals[:1]):
+            omega += np.arcsin(np.clip(np.einsum("ijl,ijl->jl", n_m, n_next), -1, 1))
+        r34_x_r12 = np.cross(r4 - r3, r2 - r1, axis=0)
+        omega *= np.sign(np.einsum("ijl,ijl->jl", r34_x_r12, r13))
 
-                    # Rewrite in terms of c = p_j - y
-                    c = P[:, j][:, None] - y
+        linking_number = np.sum(omega) / (4 * np.pi)
 
-                    # Using x = p_j + alpha * tau and Z dot tau = 0, we rewrite:
-                    # Z dot (x - y) = Z dot (c + alpha * tau) = Z dot c
-
-                    # Now the inner integral simplifies to
-                    # 1/(4*pi) * \int_U (Z \cdot c) / |c + alpha * tau|^3
-                    # The numerator is independent of alpha, so we move it out
-                    # of the integral
-                    Z_dot_c = Z[:, j] @ c
-
-                    # The remaining integral is \int 1 / |c + alpha * tau|^3, for which
-                    # Claude gave a closed formula.
-                    b = tau @ c
-                    c0 = np.sum(c * c, axis=0)
-                    D = tau_sqrd * c0 - b**2
-                    R0 = np.sqrt(c0)
-                    R1 = np.sqrt(tau_sqrd + 2 * b + c0)
-
-                    return (Z_dot_c / D) * ((tau_sqrd + b) / R1 - b / R0) / (4 * np.pi)
-
-                # The outer integral needs numerical quadrature
-                integral += spi.fixed_quad(inner, 0, 1, n=n_points)[0]
-
-        # Check if the results are sufficiently close to integers
-        rounded_int = np.round(integral)
-        if np.abs(integral - rounded_int) <= 0.25:
-            return rounded_int
-
-        # Check if the number of quadrature points is reasonably small
-        if n_points >= 16:
+        # For closed and disjoint polygons, the linking number is an integer
+        rounded_int = np.round(linking_number)
+        if np.abs(linking_number - rounded_int) > 1e-6:
             raise RuntimeError(
-                f"Linking number computation did not converge to an integer, "
-                f"got {integral:.4f} with n_points={n_points}"
+                f"The linking number {linking_number:.4f} is not an integer. The "
+                f"polygons are probably not closed or they intersect."
             )
 
-        # If we did not find an integer, double the number of quadrature points
-        return self.compute_linking_number(U, P, n_points=2 * n_points)
+        return int(rounded_int)
 
     def find_relevant_cycles(
-        self, U_list: List[np.ndarray], P_list: List[np.ndarray]
+        self, U_list: list[np.ndarray], P_list: list[np.ndarray]
     ) -> np.ndarray:
         """
         Selects the independent linear combinations of ridge cycles.
 
-        The linking numbers between all candidate cycle pairs are assembled into
-        a matrix, and the null space gives the coefficients of the relevant
-        cycle combinations.
+        The linking numbers between all candidate cycle pairs are assembled into an
+        integer matrix, and its null space gives the coefficients of the relevant cycle
+        combinations.
 
         Args:
-            U_list (List[np.ndarray]): The submerged polygons.
-            P_list (List[np.ndarray]): The shifted polygons.
+            U_list (list[np.ndarray]): The submerged polygons.
+            P_list (list[np.ndarray]): The shifted polygons.
 
         Returns:
-            np.ndarray: Coefficient matrix defining the linear combinations that
-            span the relevant homology classes.
+            np.ndarray: Integer coefficient matrix whose columns span the null space of
+            the linking matrix, defining the linear combinations that span the relevant
+            homology classes.
         """
         n_cycles = len(U_list)
-        G = np.empty((n_cycles,) * 2)
+        G = np.empty((n_cycles, n_cycles), dtype=int)
 
         for i in range(n_cycles):
             for j in range(n_cycles):
-                G[i, j] = self.compute_linking_number(U_list[i], P_list[j], n_points=2)
+                G[i, j] = self.compute_linking_number(U_list[i], P_list[j])
 
-        coeffs = spla.null_space(G)
-        coeffs /= np.min(np.abs(coeffs[coeffs != 0]), axis=0)
+        return self.integer_null_space(G)
 
-        assert np.allclose(coeffs, coeffs.round()), "Non-integer coefficients?"
+    def integer_null_space(self, G: np.ndarray) -> np.ndarray:
+        """
+        Computes a basis of primitive integer vectors for the null space of an integer
+        matrix.
+
+        Args:
+            G (np.ndarray): An integer matrix.
+
+        Returns:
+            np.ndarray: Integer matrix whose columns span the null space of G, with the
+            entries of each column having no common factor.
+        """
+        # The matrix is integer, so the null space has a rational basis, which we obtain
+        # symbolically. Then we scale to integers using least common denominators and
+        # greatest common factors.
+        null_vecs = sp.Matrix(G).nullspace()
+        coeffs = np.empty((G.shape[1], len(null_vecs)), dtype=int)
+
+        for ind, v in enumerate(null_vecs):
+            v *= sp.lcm([v_i.denominator for v_i in v])
+            v /= sp.gcd(list(v))
+            coeffs[:, ind] = np.array(v, dtype=int).ravel()
 
         return coeffs
 
@@ -720,33 +751,51 @@ class Poincare:
         """
         Updates the edge bar/zero/homology subspaces after ridge cohomology.
 
-        The cycle-supporting edges are removed from the bar space, the remaining
-        tree edges are chosen for the zero space, and one edge per cycle is moved
-        into the cohomology subspace.
+        The zero space is a spanning tree of the nodes, the homology space contains one
+        edge per cycle, and the cycles are supported on the zero and homology spaces
+        only. The cycles may share nodes and edges.
         """
-        # Flag all the nodes on the cycles except the starting node
-        cycle_nodes = abs(self.cycles[1]).T @ abs(pg.grad(self.mdg))
-        cycle_nodes.data[cycle_nodes.indptr[:-1]] = 0
-        # Remove the flagged nodes from the set for the tree computation
-        keep_nodes = np.logical_not(cycle_nodes.sum(axis=0).astype(bool))
+        grad = pg.grad(self.mdg)
 
-        # Compute a spanning tree for the unflagged nodes
-        # The bar space is given by all the edges
-        #   - that are outside of this tree
-        #   - and outside of the cycles
-        bar_space = self.flag_edges_3d(keep_nodes)
-        bar_space[self.cycles[1].indices] = False
+        # Consider the graph formed by all the edges on the cycles
+        on_cycle = abs(self.cycles[1]).sum(axis=1).astype(bool)
+        cycle_grad = grad * on_cycle[:, None]
+        cycle_graph = abs(cycle_grad).T @ abs(cycle_grad)
+        _, subgraph = sps.csgraph.connected_components(cycle_graph)
 
-        # Choose a single edge per cycle
-        starting_edges = self.cycles[1].indices[self.cycles[1].indptr[:-1]]
+        # Keep a single node for each connected subgraph of the cycle graph. The
+        # central node goes first, so that it is kept and can be the root of the tree
+        root = self.find_central_node()
+        cycle_nodes = abs(cycle_grad).sum(axis=0).astype(bool)
 
-        # Define the zero space as the complement of the bar space
-        # and move the starting edge to the homology space
-        zer_space = np.logical_not(bar_space)
-        zer_space[starting_edges] = False
+        candidates = np.append(root, np.flatnonzero(cycle_nodes))
+        _, first = np.unique(subgraph[candidates], return_index=True)
+        kept_cycle_nodes = candidates[first]
 
-        hom_space = np.zeros_like(bar_space)
-        hom_space[starting_edges] = True
+        keep_nodes = np.logical_not(cycle_nodes)
+        keep_nodes[kept_cycle_nodes] = True
+
+        # Grow a tree from each kept node through its subgraph of the cycle graph. The
+        # edges outside of this spanning forest form the homology space, one edge for
+        # each cycle
+        hom_space = on_cycle.copy()
+        for node in kept_cycle_nodes:
+            tree = sps.csgraph.breadth_first_tree(cycle_graph, node, directed=False)
+            hom_space[self.find_tree_edges(cycle_grad, tree)] = False
+
+        # Sanity check that all cycles are found
+        assert self.cycles[1].shape[1] == np.sum(hom_space), (
+            f"The cycles leave {np.sum(hom_space)} edges outside of a spanning forest, "
+            f"while there are {self.cycles[1].shape[1]} cycles."
+        )
+
+        # Compute a spanning tree for the kept nodes. Together with the forest of the
+        # cycle graph, it forms the zero space. The bar space is given by all the edges
+        # that are outside of this tree and outside of the cycles
+        bar_space = self.flag_edges_3d(keep_nodes, root)
+        bar_space[on_cycle] = False
+
+        zer_space = np.logical_not(bar_space | hom_space)
 
         # Overwrite the edge subspaces
         self.bar_spaces[1] = bar_space
@@ -791,12 +840,9 @@ class Poincare:
 
         basis = self.cycles[k]
         system = basis.T @ basis
-        if system.shape == (1, 1):
-            qf = self.hom_basis[k] * (basis.T @ f) / system[0, 0]
-        else:
-            dense_system = system.todense()
-            coeff = np.linalg.solve(dense_system, basis.T @ f)
-            qf = self.hom_basis[k] @ coeff
+        dense_system = system.todense()
+        coeff = np.linalg.solve(dense_system, basis.T @ f)
+        qf = self.hom_basis[k] @ coeff
 
         return np.reshape(qf, f.shape)
 
@@ -808,10 +854,10 @@ class Poincare:
 
         Args:
             k (int): Order of the differential k-form that is input.
-            f (np.ndarray): The input differential k-form
-                as an array of the degrees of freedom.
-            solver (Callable): The solver function to use.
-                Defaults to sps.linalg.spsolve.
+            f (np.ndarray): The input differential k-form as an array of the degrees of
+                freedom.
+            solver (Callable): The solver function to use. Defaults to
+                sps.linalg.spsolve.
 
         Returns:
             np.ndarray: The image of f under the Poincaré operator, i.e. p(f).
@@ -835,7 +881,7 @@ class Poincare:
         self,
         k: int,
         f: np.ndarray,
-    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """
         Use the Poincaré operators to decompose :math:`f = pd(f) + dp(f) + q(f)`.
 
@@ -857,7 +903,7 @@ class Poincare:
         self,
         k: int,
         f: np.ndarray,
-    ) -> Tuple[np.ndarray, np.ndarray]:
+    ) -> tuple[np.ndarray, np.ndarray]:
         """
         Decomposes a form into the pd and dp parts without the cohomology component.
 
@@ -897,8 +943,8 @@ class Poincare:
         solver: Callable = sps.linalg.spsolve,
     ) -> np.ndarray:
         """
-        Solve a linear system on the subspace of differential forms identified by
-        the Poincare object.
+        Solve a linear system on the subspace of differential forms identified by the
+        Poincare object.
 
         Args:
             k (int): Order of the k-form.
@@ -929,15 +975,14 @@ class Poincare:
         self, k: int, Mass: sps.csc_array | None = None
     ) -> np.ndarray:
         """
-        Computes a harmonic basis for the cohomology space of degree k: the
-        cohomology basis is made Mass-orthogonal to the range of the differential, and
-        each column is normalized in the Mass-norm.
+        Computes a harmonic basis for the cohomology space of degree k: the cohomology
+        basis is made Mass-orthogonal to the range of the differential, and each column
+        is normalized in the Mass-norm.
 
         Args:
             k (int): Degree of the cohomology space.
-            Mass (sps.csc_array | None): Mass matrix used for the
-                orthogonalization. If not provided, a default mass matrix is
-                constructed.
+            Mass (sps.csc_array | None): Mass matrix used for the orthogonalization. If
+                not provided, a default mass matrix is constructed.
 
         Returns:
             np.ndarray: The harmonic basis functions for the cohomology space.
