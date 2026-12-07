@@ -8,6 +8,7 @@ from pygeon.grids.grid import Grid
 from pygeon.grids.md_grid import MixedDimensionalGrid
 from pygeon.grids.mortar_grid import MortarGrid
 from pygeon.filters.convert_from_pp import convert_from_pp, as_mdg
+from pygeon.grids.polygon_grid import PolygonGrid
 from pygeon.grids.octagon import OctagonGrid
 from pygeon.grids.voronoi import VoronoiGrid, DualVoronoiGrid
 from pygeon.grids.einstein import EinSteinGrid
