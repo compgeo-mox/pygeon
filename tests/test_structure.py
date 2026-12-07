@@ -33,14 +33,8 @@ TESTS = Path(__file__).parent / "pygeon"
 SRC_WITHOUT_TESTS = {
     # Without tests of their own, covered by the tests of other files. Their tests are
     # to be added after the restructuring
-    "discretizations/fem/symmat_l2.py",
-    "discretizations/fvm/fvm_disc.py",
     "discretizations/fvm/tpfa.py",
     "discretizations/vec_discretization.py",
-    "grids/mortar_grid.py",
-    "numerics/restrictions.py",
-    "utils/common_constants.py",
-    "utils/set_membership.py",
 }
 
 
@@ -86,10 +80,12 @@ def structured_test_files() -> list[Path]:
 
 
 def test_sources_have_tests():
-    # All the source files, relative to src/pygeon, except the __init__.py files, which
-    # only collect the imports of their package
+    # All the source files, relative to src/pygeon, except the ones with nothing to
+    # test: the __init__.py files, which only collect the imports of their package, and
+    # the file of the constants
     sources = {f.relative_to(SRC).as_posix() for f in SRC.rglob("*.py")}
     sources -= {s for s in sources if s.endswith("__init__.py")}
+    sources -= {"utils/common_constants.py"}
 
     # The source files mirrored by at least one test file
     tested = {mirrored_source(f) for f in structured_test_files()}
