@@ -115,10 +115,13 @@ class FiniteVolumeDiscretization(abc.ABC):
 
         .. math::
 
-            \left(\frac{1}{\delta_i} + \frac{1}{\delta_j}\right)^{-1}
+            \left(
+                \frac{\delta_i}{\kappa_i} + \frac{\delta_j}{\kappa_j}
+            \right)^{-1}
 
-        at each face, between cells :math:`i` and :math:`j`. This is used to compute
-        the effective permeability at the face.
+        at each face, between cells :math:`i` and :math:`j`, with
+        :math:`\delta / \kappa` the weighted distances. This is used to compute the
+        effective permeability at the face.
 
         Args:
             faces (np.ndarray): The extended array of faces.
