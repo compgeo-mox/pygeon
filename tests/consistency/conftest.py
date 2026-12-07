@@ -2,57 +2,39 @@
 Module containing the fixtures shared by the consistency tests of the discretizations.
 """
 
+import inspect
+
 import pytest
 import sympy as sp
 
 import pygeon as pg
 
+# The discretizations are the classes of PyGeoN that set the polynomial order
+discr_classes = [
+    cls
+    for cls in vars(pg).values()
+    if inspect.isclass(cls)
+    and issubclass(cls, pg.Discretization)
+    and hasattr(cls, "poly_order")
+]
 
-@pytest.fixture(
-    params=[
-        pg.Lagrange1,
-        pg.Lagrange2,
-        pg.PwConstants,
-        pg.PwLinears,
-        pg.PwQuadratics,
-        pg.PwMConstants,
-        pg.PwMLinears,
-        pg.RT0,
-        pg.BDM1,
-        pg.RT1,
-        pg.NedelecR0,
-        pg.NedelecF1,
-        pg.VLagrange1,
-        pg.VRT0,
-        pg.VBDM1,
-        pg.VecLagrange1,
-        pg.VecLagrange2,
-        pg.VecPwConstants,
-        pg.VecPwLinears,
-        pg.VecPwQuadratics,
-        pg.VecPwMConstants,
-        pg.VecPwMLinears,
-        pg.VecVLagrange1,
-        pg.VecRT0,
-        pg.VecBDM1,
-        pg.VecRT1,
-        pg.VecVRT0,
-        pg.MatLagrange1,
-        pg.MatPwConstants,
-        pg.MatPwLinears,
-        pg.MatPwQuadratics,
-        pg.MatPwMConstants,
-        pg.SymMatPwConstants,
-        pg.SymMatPwLinears,
-        pg.SymMatPwQuadratics,
-    ],
-    ids=lambda discr_class: discr_class.__name__,
-)
+
+@pytest.fixture(params=discr_classes, ids=lambda discr_class: discr_class.__name__)
 def discr_class(request: pytest.FixtureRequest) -> type[pg.Discretization]:
     """
     Each discretization of PyGeoN.
     """
     return request.param
+
+
+@pytest.fixture
+def discr(discr_class: type[pg.Discretization], unit_sd: pg.Grid) -> pg.Discretization:
+    """
+    Each discretization of PyGeoN, on the unit grids of the dimensions in its dims.
+    """
+    if unit_sd.dim not in discr_class.dims:
+        pytest.skip(f"{discr_class.__name__} is not defined in {unit_sd.dim}D")
+    return discr_class("test")
 
 
 @pytest.fixture

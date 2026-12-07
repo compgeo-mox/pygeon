@@ -157,6 +157,3 @@ def test_virtual_methods_not_implemented(method, unit_poly_sd):
     discr = pg.PwMLinears()
     with pytest.raises(NotImplementedError, match="PwMLinears"):
         getattr(discr, method)(unit_poly_sd)
-
-
-# All the discretizations that can be built from a keyword
