@@ -12,6 +12,8 @@ has its own tests, which test the features of that file and only those.
   common features, e.g. `src/pygeon/discretizations/fem/h1.py` in
   `tests/pygeon/discretizations/fem/h1/`, with `test_h1.py`, `test_lagrange1.py` and
   `test_lagrange2.py`.
+- The `__init__.py` files and `utils/common_constants.py` have nothing to test, and so
+  no tests.
 
 The tests that combine several source files are outside `tests/pygeon`: in
 `tests/patch_tests`, which check the exactness of the discretizations where it is

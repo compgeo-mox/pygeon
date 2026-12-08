@@ -6,14 +6,9 @@ import pytest
 import pygeon as pg
 
 
-@pytest.fixture(
-    params=[
-        pg.MatPwConstants,
-        pg.SymMatPwConstants,
-    ]
-)
-def discr(request: pytest.FixtureRequest) -> pg.Discretization:
-    return request.param("test")
+@pytest.fixture
+def discr() -> pg.MatPwConstants:
+    return pg.MatPwConstants("test")
 
 
 def test_assemble_symmetrizing_matrix(discr, ref_sd_0d):
