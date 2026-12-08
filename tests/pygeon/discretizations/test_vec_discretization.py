@@ -9,5 +9,5 @@ import pygeon as pg
     "method", ["assemble_broken_div_matrix", "assemble_broken_curl_matrix"]
 )
 def test_broken_operators_of_matrix_valued(method, unit_sd_2d):
-    with pytest.raises(NotImplementedError, match="MatPwLinears has tensor order 2"):
+    with pytest.raises(NotImplementedError):
         getattr(pg.MatPwLinears(), method)(unit_sd_2d)

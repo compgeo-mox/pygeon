@@ -113,7 +113,7 @@ class Discretization(abc.ABC):
             piecewise polynomial discretization class.
 
         Raises:
-            KeyError: If the polynomial or the tensor order is not supported.
+            NotImplementedError: If the polynomial or the tensor order is not supported.
         """
         return pg.get_PwPolynomials(poly_order, tensor_order)
 
@@ -432,13 +432,6 @@ class Discretization(abc.ABC):
         Raises:
             NotImplementedError: If the discretization is matrix-valued.
         """
-        if self.tensor_order >= pg.MATRIX:
-            raise NotImplementedError(
-                f"The broken directional derivative is only implemented for scalar- "
-                f"and vector-valued discretizations, while {type(self).__name__} has "
-                f"tensor order {self.tensor_order}."
-            )
-
         grad_space = self.get_broken_grad_discr()(self.keyword)
         dot = grad_space.assemble_dot_product(sd, vector_field)
 
@@ -560,7 +553,7 @@ class VDiscretization(Discretization):
             piecewise polynomial discretization class.
 
         Raises:
-            KeyError: If the polynomial or the tensor order is not supported.
+            NotImplementedError: If the polynomial or the tensor order is not supported.
         """
         return pg.get_PwMonomials(poly_order, tensor_order)
 

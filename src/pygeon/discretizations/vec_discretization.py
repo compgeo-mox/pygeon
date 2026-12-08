@@ -234,13 +234,6 @@ class VecDiscretization(pg.Discretization):
         Raises:
             NotImplementedError: If the discretization is not vector-valued.
         """
-        if self.tensor_order != pg.VECTOR:
-            raise NotImplementedError(
-                f"The broken divergence is only implemented for vector-valued "
-                f"discretizations, while {type(self).__name__} has tensor order "
-                f"{self.tensor_order}."
-            )
-
         grad = self.assemble_broken_grad_matrix(sd)
         grad_space = cast(
             pg.MatPwPolynomials, self.get_broken_grad_discr()(self.keyword)
@@ -269,13 +262,6 @@ class VecDiscretization(pg.Discretization):
         Raises:
             NotImplementedError: If the discretization is not vector-valued.
         """
-        if self.tensor_order != pg.VECTOR:
-            raise NotImplementedError(
-                f"The broken curl is only implemented for vector-valued "
-                f"discretizations, while {type(self).__name__} has tensor order "
-                f"{self.tensor_order}."
-            )
-
         grad = self.assemble_broken_grad_matrix(sd)
         grad_space = cast(
             pg.MatPwPolynomials, self.get_broken_grad_discr()(self.keyword)
