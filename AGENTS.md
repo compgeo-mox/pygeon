@@ -40,8 +40,10 @@ Run them locally before pushing: do not use the CI as the test runner. Line leng
   `tests/pygeon/a/test_b.py`, or in the folder `tests/pygeon/a/b/` for the files that
   define several discretizations. See `CONTRIBUTING.md`; `tests/test_structure.py`
   checks it and lists the current exceptions.
-- Tests that run on all the discretizations go in `tests/consistency`, and the other
-  tests that combine several source files in `tests/patch_tests`.
+- Tests of a property shared by all the discretizations go in `tests/consistency`, with
+  one file per property.
+- Patch tests go in `tests/patch_tests`: they solve a PDE and check that the exact
+  solution is recovered if it is in the discrete space.
 - A test compares the result with an exact value or with an independently computed
   one. The test of a fix fails without the fix.
 - Every assert has a message with the values that make it fail, unless the check is
