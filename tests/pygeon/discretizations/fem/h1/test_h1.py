@@ -17,6 +17,17 @@ def discr(request: pytest.FixtureRequest) -> pg.Discretization:
     return request.param("test")
 
 
+def test_stiffness_consistency(discr, unit_sd):
+    """Compare the implemented stiffness matrix
+    to the one obtained by mapping to the range discretization"""
+
+    Stiff_1 = discr.assemble_stiff_matrix(unit_sd)
+    Stiff_2 = discr.assemble_grad_grad_matrix(unit_sd)
+
+    diff = Stiff_1 - Stiff_2
+    assert np.allclose(diff.data, 0)
+
+
 def test_differential_consistency(discr, unit_sd):
     pi_grad = discr.assemble_diff_matrix(unit_sd)
     range_dis = discr.get_range_discr_class(unit_sd.dim)()
