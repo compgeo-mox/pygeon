@@ -448,7 +448,7 @@ def to_callable(
 
     Raises:
         ValueError: If the expression depends on the time and no t is given, or if it
-            is neither a scalar, nor a vector or a matrix in the ambient coordinates.
+            is a vector without 3 components or a matrix that is not 3 x 3.
     """
     symbols = coordinates()
 
@@ -464,9 +464,9 @@ def to_callable(
         shape = expression.shape
         if shape not in ((pg.AMBIENT_DIM, 1), (pg.AMBIENT_DIM, pg.AMBIENT_DIM)):
             raise ValueError(
-                f"A vector of {pg.AMBIENT_DIM} components or a {pg.AMBIENT_DIM} by "
-                f"{pg.AMBIENT_DIM} matrix is expected, in the ambient coordinates, "
-                f"while the expression has shape {shape}."
+                f"A vector must have {pg.AMBIENT_DIM} components and a matrix must be "
+                f"{pg.AMBIENT_DIM} x {pg.AMBIENT_DIM}, while the expression has shape "
+                f"{shape}."
             )
         if shape[1] == 1:  # a vector
             shape = (pg.AMBIENT_DIM,)

@@ -42,9 +42,7 @@ def plot_spanningtree(
     sd_top = mdg.subdomains()[0]
 
     if mdg.dim_max() != 2:
-        raise NotImplementedError(
-            f"Only 2D grids are supported, not {mdg.dim_max()}D ones."
-        )
+        raise NotImplementedError("Only 2D grids are supported.")
 
     draw_grid = kwargs.get("draw_grid", True)
     draw_tree = kwargs.get("draw_tree", True)

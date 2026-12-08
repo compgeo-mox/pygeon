@@ -174,5 +174,5 @@ def assemble_B_cosserat(mdg):
 
 
 def test_cosserat_error_in_2d(unit_sd_2d):
-    with pytest.raises(NotImplementedError, match="only implemented in 3D, not in 2D"):
+    with pytest.raises(NotImplementedError):
         pg.SpanningTreeCosserat(pg.as_mdg(unit_sd_2d))

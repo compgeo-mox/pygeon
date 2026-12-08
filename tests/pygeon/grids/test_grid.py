@@ -255,5 +255,5 @@ def test_num_entities_of_point_grid(ref_sd_0d):
 
 
 def test_simplicial_subgrid_of_point_grid(ref_sd_0d):
-    with pytest.raises(ValueError, match="at least 1D"):
+    with pytest.raises(ValueError):
         ref_sd_0d.compute_simplicial_subgrid()

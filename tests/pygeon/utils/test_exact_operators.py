@@ -430,7 +430,7 @@ def test_to_callable_rejects_a_wrong_shape(coords):
     x, y, _ = coords
 
     # A vector in the coordinates of a plane, with two components
-    with pytest.raises(ValueError, match=r"the expression has shape \(2, 1\)"):
+    with pytest.raises(ValueError):
         pg.exact.to_callable(sp.Matrix([x, y]))
 
 

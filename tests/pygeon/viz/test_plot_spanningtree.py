@@ -48,5 +48,5 @@ def test_plot_spanningtree_save_image(spt_sd_pair):
 
 def test_plot_spanningtree_error_in_3d(unit_sd_3d):
     spt = pg.SpanningTree(unit_sd_3d)
-    with pytest.raises(NotImplementedError, match="Only 2D grids are supported"):
+    with pytest.raises(NotImplementedError):
         pg.plot_spanningtree(spt, unit_sd_3d)

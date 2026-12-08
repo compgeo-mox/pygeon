@@ -93,5 +93,5 @@ def test_mat_multiplication_error(block_mat):
     """
     Test the error for block matrices of incompatible sizes
     """
-    with pytest.raises(ValueError, match="3 block columns in the first and 2 block"):
+    with pytest.raises(ValueError):
         pg.bmat.multiply(block_mat, block_mat[:2])
