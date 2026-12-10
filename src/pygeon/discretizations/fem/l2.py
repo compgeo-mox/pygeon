@@ -653,9 +653,12 @@ class PwPolynomials(pg.Discretization):
         points = center + (basis.lagrange_nodes() - center) / np.sqrt(dim + 2)
 
         # Their coordinates in each cell, ordered as the dofs, with the cells running
-        # faster, and the values of f there, (num points, num_cells)
+        # faster, and the values of f there, (num points, num_cells). With optimize,
+        # einsum computes the products with a matrix product, much faster
         cell_nodes = sd.cell_nodes().indices.reshape((sd.num_cells, dim + 1))
-        coords = np.einsum("pi,xci->xpc", points, sd.nodes[:, cell_nodes])
+        coords = np.einsum(
+            "pi,xci->xpc", points, sd.nodes[:, cell_nodes], optimize=True
+        )
         values = self.eval_func_at_coords(func, coords.reshape((3, -1)))
         values = values.reshape((-1, sd.num_cells))
 
