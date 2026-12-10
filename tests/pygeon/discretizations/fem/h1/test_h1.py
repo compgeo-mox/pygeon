@@ -17,18 +17,6 @@ def discr(request: pytest.FixtureRequest) -> pg.Discretization:
     return request.param("test")
 
 
-def test_lumped_consistency(discr, unit_sd):
-    M_lumped = discr.assemble_lumped_matrix(unit_sd)
-    M_full = discr.assemble_mass_matrix(unit_sd)
-
-    one_interp = discr.interpolate(unit_sd, lambda _: 1)
-
-    integral_L = M_lumped @ one_interp
-    integral_M = M_full @ one_interp
-
-    assert np.allclose(integral_L, integral_M)
-
-
 def test_stiffness_consistency(discr, unit_sd):
     """Compare the implemented stiffness matrix
     to the one obtained by mapping to the range discretization"""
