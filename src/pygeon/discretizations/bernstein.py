@@ -24,7 +24,6 @@ class BernsteinBasis:
     Lagrange basis follow from the ones of the Bernstein basis, e.g. the mass matrix
     :math:`V^{-\top} M V^{-1}`. The matrices are small, so that they are computed
     at each call.
-
     """
 
     def __init__(self, dim: int, order: int) -> None:
@@ -37,10 +36,9 @@ class BernsteinBasis:
         """
         self.dim = dim
         self.order = order
-        self.multi_indices = self.compute_multi_indices(dim, order)
+        self.multi_indices = self.compute_multi_indices()
 
-    @staticmethod
-    def compute_multi_indices(dim: int, order: int) -> np.ndarray:
+    def compute_multi_indices(self) -> np.ndarray:
         r"""
         The multi-indices :math:`\alpha \in \mathbb{N}^{d + 1}` with
         :math:`|\alpha| = k`, ordered by the subsimplex that contains the node
@@ -48,10 +46,6 @@ class BernsteinBasis:
         dimension (vertices, edges, faces, interior), then by its vertices in
         lexicographic order, and within the subsimplex by :math:`\alpha` in decreasing
         lexicographic order, from the node closest to its vertex of lowest index.
-
-        Args:
-            dim (int): The dimension of the simplex.
-            order (int): The polynomial order k.
 
         Returns:
             np.ndarray: The multi-indices, one per row.
@@ -65,11 +59,11 @@ class BernsteinBasis:
             :math:`x_0` for [2, 0, 0], and :math:`2 \lambda_0 \lambda_1` at the
             midpoint of the edge :math:`x_0 x_1` for [1, 1, 0]::
 
-                >>> BernsteinBasis.compute_multi_indices(2, 1)
+                >>> BernsteinBasis(2, 1).compute_multi_indices()
                 array([[1, 0, 0],
                        [0, 1, 0],
                        [0, 0, 1]])
-                >>> BernsteinBasis.compute_multi_indices(2, 2)
+                >>> BernsteinBasis(2, 2).compute_multi_indices()
                 array([[2, 0, 0],
                        [0, 2, 0],
                        [0, 0, 2],
@@ -80,8 +74,8 @@ class BernsteinBasis:
         # Each choice, with repetition, of k vertices gives the multi-index that
         # counts how many times each vertex is chosen
         alphas = [
-            np.bincount(np.array(choice, dtype=int), minlength=dim + 1)
-            for choice in combinations_with_replacement(range(dim + 1), order)
+            np.bincount(np.array(choice, dtype=int), minlength=self.dim + 1)
+            for choice in combinations_with_replacement(range(self.dim + 1), self.order)
         ]
 
         # Sorted by the dimension of the subsimplex (vertices, edges, faces,
@@ -110,6 +104,20 @@ class BernsteinBasis:
             return np.full((1, self.dim + 1), 1 / (self.dim + 1))
         return self.multi_indices / self.order
 
+    def multinomial(self) -> np.ndarray:
+        r"""
+        The multinomial coefficients of the multi-indices,
+
+        .. math::
+
+            \binom{k}{\alpha} = \frac{k!}{\alpha!} = \frac{k!}{\prod_i \alpha_i!}.
+
+        Returns:
+            np.ndarray: The coefficients, one per multi-index.
+        """
+        alpha_factorials = np.prod(factorials(self.multi_indices), axis=1)
+        return factorial(self.order) / alpha_factorials
+
     def eval(self, points: np.ndarray) -> np.ndarray:
         r"""
         Evaluates the Bernstein polynomials at the points given in barycentric
@@ -131,7 +139,7 @@ class BernsteinBasis:
         # The powers lambda_i^alpha_i of each point (rows) for each multi-index
         # (columns), multiplied over the barycentric coordinates
         powers = points[:, None, :] ** alphas
-        return multinomial(alphas) * np.prod(powers, axis=2)
+        return self.multinomial() * np.prod(powers, axis=2)
 
     def to_lagrange(self) -> np.ndarray:
         r"""
@@ -191,7 +199,7 @@ class BernsteinBasis:
         integrals = np.prod(factorials(sums), axis=2) * factorial(self.dim)
         integrals /= factorial(self.dim + self.order + other.order)
 
-        return np.outer(multinomial(alphas), multinomial(betas)) * integrals
+        return np.outer(self.multinomial(), other.multinomial()) * integrals
 
     def derivatives(self) -> list[np.ndarray]:
         r"""
@@ -223,21 +231,3 @@ class BernsteinBasis:
         diffs = self.multi_indices - low.multi_indices[:, None, :]
         units = np.eye(self.dim + 1, dtype=int)
         return [self.order * np.all(diffs == unit, axis=2) for unit in units]
-
-
-def multinomial(alphas: np.ndarray) -> np.ndarray:
-    r"""
-    The multinomial coefficients of the multi-indices along the last axis,
-
-    .. math::
-
-        \binom{|\alpha|}{\alpha} = \frac{|\alpha|!}{\alpha!}
-        = \frac{|\alpha|!}{\prod_i \alpha_i!}.
-
-    Args:
-        alphas (np.ndarray): The multi-indices along the last axis.
-
-    Returns:
-        np.ndarray: The coefficients.
-    """
-    return factorials(alphas.sum(axis=-1)) / np.prod(factorials(alphas), axis=-1)

@@ -62,4 +62,4 @@ def test_multi_indices_order():
         [0, 1, 2],
         [1, 1, 1],
     ]
-    assert np.array_equal(pg.BernsteinBasis.compute_multi_indices(2, 3), known)
+    assert np.array_equal(pg.BernsteinBasis(2, 3).multi_indices, known)

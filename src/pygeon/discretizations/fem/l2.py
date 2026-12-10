@@ -85,8 +85,7 @@ class PwPolynomials(pg.Discretization):
     tensor_order = pg.SCALAR
     """Scalar-valued discretization"""
 
-    @staticmethod
-    def dof_scaling(sd: pg.Grid, order: int) -> np.ndarray:
+    def dof_scaling(self, sd: pg.Grid, order: int) -> np.ndarray:
         """
         The factor between the degrees of freedom and the values at the nodes in each
         cell: the cell volumes for the piecewise constants, whose degrees of freedom
