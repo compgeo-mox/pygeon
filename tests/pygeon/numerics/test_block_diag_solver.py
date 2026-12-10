@@ -153,6 +153,14 @@ def test_drop_small_entries_in_place():
     assert M.nnz == 1
 
 
+def test_drop_small_entries_dense():
+    M = np.array([[-2.0, 1e-12], [1e-12, -1.0]])
+    M_clean = pg.drop_small_entries(M)
+
+    assert M_clean is M
+    assert np.array_equal(M, np.diag([-2.0, -1.0])), M
+
+
 def test_assemble_inverse_keeps_input():
     M = sps.csc_array(np.array([[2.0, 1e-12], [1e-12, 1.0]]))
     pg.assemble_inverse(M)
