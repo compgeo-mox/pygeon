@@ -1,6 +1,5 @@
 """Module for the discretizations of the L2 space."""
 
-from math import comb
 from typing import Callable, Type
 
 import numpy as np
@@ -115,7 +114,7 @@ class PwPolynomials(pg.Discretization):
         Returns:
             np.ndarray: The number of degrees of freedom per entity.
         """
-        ndof = comb(dim + self.poly_order, self.poly_order)
+        ndof = len(pg.BernsteinBasis(dim, self.poly_order).multi_indices)
         return np.roll([ndof, 0, 0, 0], dim)  # cells
 
     def local_dofs_of_cell(self, sd: pg.Grid, c: int) -> np.ndarray:
