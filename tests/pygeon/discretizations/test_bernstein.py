@@ -53,6 +53,17 @@ def test_derivatives(basis):
         assert np.allclose(der @ ones, basis.order)
 
 
+def test_l2_projection(basis):
+    if basis.order == 0:
+        pytest.skip("No order below the constants")
+    # The polynomials of the order k - 1, written in this basis, are projected onto
+    # themselves
+    low = pg.BernsteinBasis(basis.dim, basis.order - 1)
+    low_in_basis = basis.to_bernstein() @ low.eval(basis.lagrange_nodes())
+    projection = basis.l2_projection(low) @ low_in_basis
+    assert np.allclose(projection, np.eye(len(low.multi_indices)))
+
+
 def test_multi_indices_order():
     # The order 3 on a triangle, as in the docstring of pg.PwPolynomials: the
     # vertices, the edges x0 x1, x0 x2, x1 x2, and the barycenter

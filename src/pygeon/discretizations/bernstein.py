@@ -224,6 +224,30 @@ class BernsteinBasis:
 
         return np.outer(self.multinomial(), other.multinomial()) * integrals
 
+    def l2_projection(self, other: "BernsteinBasis") -> np.ndarray:
+        r"""
+        The L2 projection of the polynomials of this basis onto the span of other, in
+        the Bernstein coefficients: the projection p of u solves
+        :math:`(p, q)_S = (u, q)_S` for all q in the span of other, i.e.
+
+        .. math::
+
+            M_{oo} c_p = M_{os} c_u,
+
+        with the mass matrices :math:`M_{oo}` of other and :math:`M_{os}` between
+        other and this basis, see :meth:`mass`. Both scale with the measure of the
+        simplex, so that the projection is the same on every simplex.
+
+        Args:
+            other (BernsteinBasis): The basis of the projection, of the same
+                dimension.
+
+        Returns:
+            np.ndarray: The matrix from the Bernstein coefficients of this basis to
+            the ones of other.
+        """
+        return np.linalg.solve(other.mass(other), other.mass(self))
+
     def derivatives(self) -> list[np.ndarray]:
         r"""
         The derivatives in the barycentric coordinates :math:`\lambda_i`, regarded as

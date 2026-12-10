@@ -563,8 +563,9 @@ class PwPolynomials(pg.Discretization):
         the solution of :math:`(p, q)_K = (u, q)_K` for all q of order k - 1, i.e. of
         :math:`M^B_{k-1,k-1} c_p = M^B_{k-1,k} c_u`, with :math:`M^B_{m,n}` the mass
         matrix between the Bernstein bases of the orders m and n, see
-        :meth:`pg.BernsteinBasis.mass`. The factor :math:`|K|` cancels out, so that
-        the local matrix is the same on every cell and, in the Lagrange bases,
+        :meth:`pg.BernsteinBasis.mass` and :meth:`pg.BernsteinBasis.l2_projection`.
+        The factor :math:`|K|` cancels out, so that the local matrix is the same on
+        every cell and, in the Lagrange bases,
 
         .. math::
 
@@ -587,8 +588,7 @@ class PwPolynomials(pg.Discretization):
         # Bernstein coefficients of order k, the L2 projection onto the Bernstein
         # basis of order k - 1, and back to the Lagrange coefficients of order k - 1
         basis, low = pg.BernsteinBasis(dim, k), pg.BernsteinBasis(dim, k - 1)
-        l2_projection = np.linalg.solve(low.mass(low), low.mass(basis))
-        local = low.to_lagrange() @ l2_projection @ basis.to_bernstein()
+        local = low.to_lagrange() @ basis.l2_projection(low) @ basis.to_bernstein()
 
         # From the degrees of freedom of the order k to the ones of the order k - 1
         scaling = self.dof_scaling(sd, k - 1) / self.dof_scaling(sd, k)
