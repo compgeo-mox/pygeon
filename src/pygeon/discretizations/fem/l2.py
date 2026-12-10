@@ -447,7 +447,7 @@ class PwPolynomials(pg.Discretization):
         basis = pg.BernsteinBasis(dim, self.poly_order)
         values = basis.eval(points) @ basis.to_bernstein()
 
-        return values.T @ (weights.reshape((-1, 1)) * values)
+        return values.T @ (weights[:, None] * values)
 
     def get_lumped_quadrature(self, dim: int) -> tuple[np.ndarray, np.ndarray]:
         """

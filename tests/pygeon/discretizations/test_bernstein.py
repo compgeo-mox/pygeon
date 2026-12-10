@@ -7,11 +7,11 @@ import pygeon as pg
 
 
 @pytest.fixture(params=[(dim, order) for dim in [1, 2, 3] for order in range(5)])
-def basis(request):
+def basis(request: pytest.FixtureRequest) -> pg.BernsteinBasis:
     return pg.BernsteinBasis(*request.param)
 
 
-def random_points(dim, num=7):
+def random_points(dim: int, num: int = 7) -> np.ndarray:
     # Points in barycentric coordinates
     pts = np.random.default_rng(0).random((num, dim + 1))
     return pts / pts.sum(axis=1, keepdims=True)
@@ -39,7 +39,7 @@ def test_mass(basis):
 
 def test_derivatives(basis):
     if basis.order == 0:
-        return
+        pytest.skip("No derivatives of the constants")
     # (sum_i lambda_i)^k, with all the coefficients equal to one, has the
     # derivatives k (sum_i lambda_i)^(k - 1)
     ones = np.ones(len(basis.multi_indices))

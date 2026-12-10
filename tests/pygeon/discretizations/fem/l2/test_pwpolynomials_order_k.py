@@ -29,7 +29,7 @@ classes = {
 }
 
 
-def polynomial(degree):
+def polynomial(degree: int) -> sp.Expr:
     """A polynomial of the given total degree in the coordinates."""
     x, y, z = pg.exact.coordinates()
     a = degree // 2
@@ -37,7 +37,7 @@ def polynomial(degree):
 
 
 @pytest.fixture(params=[2, 3, 4])
-def order(request):
+def order(request: pytest.FixtureRequest) -> int:
     return request.param
 
 

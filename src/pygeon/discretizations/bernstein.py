@@ -25,13 +25,6 @@ class BernsteinBasis:
     :math:`V^{-\top} M V^{-1}`. The matrices are small, so that they are computed
     at each call.
 
-    Attributes:
-        dim (int): The dimension of the simplex.
-        order (int): The polynomial order k.
-        multi_indices (np.ndarray): The multi-indices, one per row, ordered by the
-            subsimplex that contains their node: the vertices, then the edges in the
-            order of :meth:`pg.PwQuadratics.get_local_edge_nodes`, then the faces and
-            the interior.
     """
 
     def __init__(self, dim: int, order: int) -> None:
@@ -137,7 +130,7 @@ class BernsteinBasis:
         alphas = self.multi_indices
         # The powers lambda_i^alpha_i of each point (rows) for each multi-index
         # (columns), multiplied over the barycentric coordinates
-        powers = points.reshape((-1, 1, self.dim + 1)) ** alphas
+        powers = points[:, None, :] ** alphas
         return multinomial(alphas) * np.prod(powers, axis=2)
 
     def to_lagrange(self) -> np.ndarray:
@@ -194,7 +187,7 @@ class BernsteinBasis:
 
         # The exponents alpha + beta of all the pairs, (rows, columns, d + 1), and the
         # integrals of the monomials with them
-        sums = alphas.reshape((-1, 1, self.dim + 1)) + betas
+        sums = alphas[:, None, :] + betas
         integrals = np.prod(factorials(sums), axis=2) * factorial(self.dim)
         integrals /= factorial(self.dim + self.order + other.order)
 
@@ -227,7 +220,7 @@ class BernsteinBasis:
 
         # The differences alpha - beta of all the pairs, (rows beta, columns alpha,
         # d + 1): the derivative in lambda_i is k where the difference is e_i
-        diffs = self.multi_indices - low.multi_indices.reshape((-1, 1, self.dim + 1))
+        diffs = self.multi_indices - low.multi_indices[:, None, :]
         units = np.eye(self.dim + 1, dtype=int)
         return [self.order * np.all(diffs == unit, axis=2) for unit in units]
 
