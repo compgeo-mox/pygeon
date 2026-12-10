@@ -18,7 +18,7 @@ PyGeoN is a Python library for structure-preserving numerical methods in geoscie
 
 ## Installation for Linux
 
-PyGeoN requires Python >= 3.13
+PyGeoN requires Python >= 3.14
 
 Since for many functionalities PyGeoN depends on [PorePy](https://github.com/pmgbergen/porepy), we assume that the latter is accessible in your PYTHONPATH.
 To install PyGeoN
@@ -47,6 +47,11 @@ See the [tutorials](https://github.com/compgeo-mox/pygeon/tree/main/tutorials).
 
 ## Papers
 For a list of papers that use PyGeoN see [papers](https://pygeon-docs.readthedocs.io/en/latest/papers.html).
+
+## Use of AI tools
+Since September 2026, PyGeoN is developed also with the help of AI coding assistants.
+Whoever contributes remains responsible for every change. See
+[CONTRIBUTING.md](./CONTRIBUTING.md).
 
 ## License
 See [license](./LICENSE.md).

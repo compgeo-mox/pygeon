@@ -41,7 +41,7 @@ More generally, we define
 
 $$
 \begin{aligned}
-    \phi_i^j &= \pm \frac{1}{d |\Delta|} \left(\lambda_1 \tau_{ji} - (\varphi_j - \varphi_i) \right)
+    \phi_i^j &= \pm \frac{1}{d |\Delta|} \left(\lambda_i \tau_{ji} - (\varphi_j - \varphi_i) \right)
 \end{aligned}
 $$
 
@@ -180,7 +180,7 @@ so we again propose the basis functions
 
 $$
 \begin{aligned}
-    \phi_i^j &= \pm \frac{1}{d |\Delta|} \left(\lambda_1 \tau_{ji} - (\varphi_j - \varphi_i) \right) \\
+    \phi_i^j &= \pm \frac{1}{d |\Delta|} \left(\lambda_i \tau_{ji} - (\varphi_j - \varphi_i) \right) \\
     \phi_k &= \frac{1}{d |\Delta|} \varphi_k
 \end{aligned}
 $$

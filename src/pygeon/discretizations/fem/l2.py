@@ -274,12 +274,13 @@ class PwPolynomials(pg.Discretization):
                V_{k-1} D^B_d V_k^{-1} \end{bmatrix} \otimes I.
 
         2. The gradients :math:`\nabla \lambda_i` carry the geometry: they are
-           constant on each cell, from :meth:`pg.Grid.compute_barycentric_gradients`
-           in the ambient coordinates, and rotated to the plane or the line of the
-           grid with ``sd.rotation_matrix``, as the components of
-           :class:`pg.VecPwPolynomials`. The component a of the chain rule multiplies
-           the derivative i by :math:`(\nabla \lambda_i)_a` on each cell, i.e. by the
-           block matrix :math:`\Lambda`, from
+           constant on each cell, in the plane or the line of the grid as the
+           components of :class:`pg.VecPwPolynomials`, and they are the broken
+           gradients of the basis functions of :class:`pg.PwLinears`, read from
+           :meth:`pg.PwLinears.assemble_broken_grad_matrix`. The component a of
+           the chain rule multiplies the derivative i by
+           :math:`(\nabla \lambda_i)_a` on each cell, i.e. by the block matrix
+           :math:`\Lambda`, from
            :math:`[\mathbb{P}_{k-1}(\Omega)]^{d + 1}` to
            :math:`[\mathbb{P}_{k-1}(\Omega)]^d`, with the diagonal blocks
 
@@ -319,10 +320,18 @@ class PwPolynomials(pg.Discretization):
         partial = sps.kron(np.vstack(local), sps.eye_array(sd.num_cells))
 
         # The gradients of the barycentric coordinates in the plane of the grid,
-        # (dim, dim + 1, nc), scaled to the degrees of freedom of the order k - 1
-        grad_lambda = np.einsum(
-            "ak,kic->aic", sd.rotation_matrix, sd.compute_barycentric_gradients()
-        )
+        # grad_lambda[a, i, c] for the component a, the vertex i and the cell c. The
+        # broken gradient of P1 maps the dof i * nc + c, the basis function of the
+        # vertex i of the cell c, to the dofs a * nc + c of the piecewise constants,
+        # the integrals on the cell of the components of its gradient
+        nc = sd.num_cells
+        grad_p1 = pg.PwLinears(self.keyword).assemble_broken_grad_matrix(sd)
+        rows, cols, vals = sps.find(grad_p1)
+        cells = rows % nc
+        grad_lambda = np.zeros((dim, dim + 1, nc))
+        grad_lambda[rows // nc, cols // nc, cells] = vals / sd.cell_volumes[cells]
+
+        # Scaled to the degrees of freedom of the order k - 1
         grad_lambda *= self.dof_scaling(sd, k - 1)
 
         # The block matrix Lambda, with the blocks diag((grad lambda_i)_a): the values
@@ -600,8 +609,8 @@ class PwPolynomials(pg.Discretization):
            quadrature rule of order 2.
 
         2. The function is evaluated at the points of each cell,
-           :math:`x_K(\mu) = \sum_i \mu_i x_{K, i}`, see
-           :meth:`pg.Grid.barycentric_to_coords`.
+           :math:`x_K(\mu) = \sum_i \mu_i x_{K, i}`, with :math:`x_{K, i}` the
+           vertices of K in the order of ``cell_nodes()``.
 
         3. The interpolant is the polynomial with these values: its Bernstein
            coefficients c solve :math:`B_k(\mu) c = f(x_K(\mu))`, see
@@ -632,7 +641,8 @@ class PwPolynomials(pg.Discretization):
 
         # Their coordinates in each cell, ordered as the dofs, with the cells running
         # faster, and the values of f there, (num points, num_cells)
-        coords = sd.barycentric_to_coords(points)
+        cell_nodes = sd.cell_nodes().indices.reshape((sd.num_cells, dim + 1))
+        coords = np.einsum("pi,xci->xpc", points, sd.nodes[:, cell_nodes])
         values = self.eval_func_at_coords(func, coords.reshape((3, -1)))
         values = values.reshape((-1, sd.num_cells))
 
@@ -761,6 +771,37 @@ class PwLinears(PwPolynomials):
 
         return dof_array
 
+    def assemble_broken_grad_matrix(self, sd: pg.Grid) -> sps.csc_array:
+        r"""
+        Assembles the broken (element-wise) gradient matrix for the given grid.
+        This operator maps to the vector-valued piecewise constants
+        :class:`pg.VecPwConstants` from :math:`u \in \mathbb{P}_1(\Omega)`
+        and is used for computing :math:`\nabla_h u` element-wise.
+
+        Args:
+            sd (pg.Grid): The grid.
+
+        Returns:
+            sps.csc_array: The assembled broken gradient matrix.
+        """
+        opposite_nodes = sd.compute_opposite_nodes().tocoo()
+        faces = opposite_nodes.row
+        cells = opposite_nodes.col
+        orien = sd.cell_faces[faces, cells]
+        nodes = opposite_nodes.data
+
+        vecp0_dofs = np.arange(sd.dim * sd.num_cells).reshape((sd.dim, -1))
+        rows_I = vecp0_dofs[:, cells].ravel()
+
+        dof_lookup = self.get_dof_lookup_array(sd)
+        cols_J = np.tile(dof_lookup[nodes, cells], sd.dim)
+
+        normals = sd.rotation_matrix @ sd.face_normals
+        grads = -normals[:, faces] * orien / sd.dim
+        data_IJ = grads.ravel()
+
+        return sps.csc_array((data_IJ, (rows_I, cols_J)))
+
 
 class PwQuadratics(PwPolynomials):
     r"""
@@ -783,7 +824,8 @@ class PwQuadratics(PwPolynomials):
 
         Returns:
             np.ndarray: Row i contains the local indices of the nodes connected to the
-            edge with local index i.
+            edge with local index i, in lexicographic order (0, 1), (0, 2), ...,
+            (dim - 1, dim).
         """
         # The multi-indices of the edges follow the ones of the dim + 1 vertices, and
         # their nonzero entries are the two vertices of the edge

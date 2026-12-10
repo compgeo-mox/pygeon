@@ -108,10 +108,10 @@ class VecPwPolynomials(pg.VecDiscretization):
         Returns:
             sps.csc_array: The weighting matrix.
         """
-        # Retrieve the underlying numpy array of shape (3, 3, n_cells) and rotate it to
-        # the reference plane or line. Code taken from pp.SecondOrderTensor.rotate().
+        # Rotate the tensor, of shape (3, 3, num_cells), to the plane or the line of
+        # the grid: R K R^T on each cell, of shape (dim, dim, num_cells)
         R = sd.rotation_matrix
-        rotated_sot = np.tensordot(R.T, np.tensordot(R, sot.values, (1, 0)), (0, 1))
+        rotated_sot = np.einsum("ai,ijc,bj->abc", R, sot.values, R)
 
         # Due to our dof numbering convention, we loop through the grid
         # once for each dof of a cell.
@@ -125,51 +125,25 @@ class VecPwPolynomials(pg.VecDiscretization):
 
         return sps.block_array(bmat).tocsc()
 
-    def interpolate(
-        self, sd: pg.Grid, func: Callable[[np.ndarray], np.ndarray]
-    ) -> np.ndarray:
+    def local_dofs_of_cell(self, sd: pg.Grid, c: int) -> np.ndarray:
         """
-        Interpolates a vector-valued function onto the finite element space. The
-        values of the function are rotated to the reference plane or line of the grid,
-        as the degrees of freedom.
-
-        Args:
-            sd (pg.Grid): The grid.
-            func (Callable): A function that returns the function values at coordinates.
-
-        Returns:
-            np.ndarray: The values of the degrees of freedom.
-        """
-        # If the mesh is tilted, then the 3-vector from func needs to be rotated.
-        rotated_func = lambda x: np.einsum("ij,j...->i...", sd.rotation_matrix, func(x))
-
-        return super().interpolate(sd, rotated_func)
-
-    def local_dofs_of_cell(
-        self, sd: pg.Grid, c: int, ambient_dim: int = -1
-    ) -> np.ndarray:
-        """
-        Compute the local degrees of freedom (DOFs) indices for a cell.
+        Compute the local degrees of freedom (DOFs) indices for a cell, with the
+        components in the plane or the line of the grid.
 
         Args:
             sd (pg.Grid): The grid.
             c (int): The index of the cell for which the local DOFs are to be computed.
-            ambient_dim (int): The number of vector components. Defaults to -1, which
-                stands for the dimension of the grid (``sd.dim``).
 
         Returns:
             np.ndarray: An array containing the local DOFs of the specified cell,
             adjusted for the vector-valued nature of the discretization.
         """
-        if ambient_dim == -1:
-            ambient_dim = sd.dim
-
         n_base = self.base_discr.ndof(sd)
 
         dof_base = self.base_discr.local_dofs_of_cell(sd, c)
-        shift = np.repeat(n_base * np.arange(ambient_dim), dof_base.size)
+        shift = np.repeat(n_base * np.arange(sd.dim), dof_base.size)
 
-        dof_base = np.tile(dof_base, ambient_dim)
+        dof_base = np.tile(dof_base, sd.dim)
 
         return dof_base + shift
 
@@ -234,23 +208,6 @@ class VecPwPolynomials(pg.VecDiscretization):
         """
         proj = self.base_discr.proj_to_lower_PwPolynomials(sd)
         return self.vectorize(sd.dim, proj)
-
-    def eval_at_cell_centers(self, sd: pg.Grid) -> sps.csc_array:
-        """
-        Assembles the matrix for evaluating the discretization at the cell centers.
-
-        Args:
-            sd (pg.Grid): The grid.
-
-        Returns:
-            sps.csc_array: The evaluation matrix.
-        """
-        Pi = super().eval_at_cell_centers(sd)
-
-        # We need to map back from reference to physical coordinates
-        R = sps.kron(sd.rotation_matrix.T, sps.eye_array(Pi.shape[0] // sd.dim), "csc")
-
-        return (R @ Pi).tocsc()
 
     def assemble_dot_product(
         self, sd: pg.Grid, vector_field: np.ndarray

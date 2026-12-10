@@ -1,7 +1,7 @@
 """Grid class for the pygeon package."""
 
 import copy
-from typing import Tuple
+from typing import Any, Tuple
 
 import numpy as np
 import porepy as pp
@@ -22,7 +22,7 @@ class Grid(pp.Grid):
     Grid of PyGeoN, extending ``pp.Grid``.
     """
 
-    def __init__(self, *args, **kwargs) -> None:
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
         """
         Initialize a Grid object.
 
@@ -44,12 +44,10 @@ class Grid(pp.Grid):
         2: "ridges"
         3: "peaks"
 
-        The results cached for this grid by the discretizations, and the gradients of
-        the barycentric coordinates, are dropped, so that they are recomputed on the new
-        geometry.
+        The results cached for this grid by the discretizations are dropped, so that
+        they are recomputed on the new geometry.
         """
         clear_weak_cache(self)
-        self.__dict__.pop("barycentric_gradients", None)
 
         # We only invoke the porepy routine if it hasn't already been computed.
         if "Compute geometry" not in self.history:
@@ -60,6 +58,12 @@ class Grid(pp.Grid):
 
         self.compute_edge_properties()
         self.compute_mesh_size()
+
+        self.cell_faces = sps.csc_array(self.cell_faces)
+        self.cell_faces.sort_indices()
+        self.face_ridges.sort_indices()
+        self.ridge_peaks.sort_indices()
+        self.edge_nodes.sort_indices()
 
     def num_entities(self) -> np.ndarray:
         """
@@ -86,12 +90,13 @@ class Grid(pp.Grid):
         - tags['tip_ridges']: tags for entities at fracture tips
         - tags['tip_peaks']: tags for entities at fracture tips
         """
-        if self.dim == 3:
-            self._compute_ridges_3d()
-        elif self.dim == 2:
-            self._compute_ridges_2d()
-        else:  # The grid is of dimension 0 or 1.
-            self._compute_ridges_01d()
+        match self.dim:
+            case 3:
+                self._compute_ridges_3d()
+            case 2:
+                self._compute_ridges_2d()
+            case 0 | 1:
+                self._compute_ridges_01d()
 
         self.tag_ridges()
 
@@ -195,10 +200,11 @@ class Grid(pp.Grid):
         self.tags["tip_peaks"] = np.zeros(self.num_peaks, dtype=bool)
         fr_bool = self.face_ridges.astype("bool")
 
-        if self.dim == 2:
-            self.tags["tip_ridges"] = fr_bool @ self.tags["tip_faces"]
-        else:
-            self.tags["tip_ridges"] = np.zeros(self.num_ridges, dtype=bool)
+        match self.dim:
+            case 2:
+                self.tags["tip_ridges"] = fr_bool @ self.tags["tip_faces"]
+            case 0 | 1 | 3:
+                self.tags["tip_ridges"] = np.zeros(self.num_ridges, dtype=bool)
 
         bd_ridges = fr_bool @ self.tags["domain_boundary_faces"]
         self.tags["domain_boundary_ridges"] = bd_ridges.astype(bool)
@@ -237,19 +243,76 @@ class Grid(pp.Grid):
         else:
             return subv
 
-    def is_simplicial(self) -> bool:
+    def compute_simplicial_subgrid(self) -> Tuple[np.ndarray, np.ndarray]:
         """
-        Whether all the cells are simplices, i.e. have dim + 1 faces, since a
-        polytope of dimension d with d + 1 facets is a simplex. A 0d grid, whose cell
-        has no faces, is not counted as simplicial.
+        Creates a subsimplex for each connected (cell, face, ridge) triplet. It connects
+        the cell center to the face center and the nodes of the ridge. The triplets are
+        returned and the signed volumes of the subsimplices.
+
+        We cannot create a simplicial mesh and rely on compute_geometry because the
+        subsimplices may have negative volume.
 
         Returns:
-            bool: True if the grid is simplicial.
+            Tuple[np.ndarray, np.ndarray]: The (cell, face, ridge) triplets, of shape
+            (3, num_subsimplices), and the signed volumes of the subsimplices, of shape
+            (num_subsimplices,).
         """
-        faces_per_cell = np.diff(self.cell_faces.indptr)
-        return bool(np.all(faces_per_cell == self.dim + 1))
+        assert self.dim > 0, "The grid must be at least 1D."
 
-    def compute_opposite_nodes(self, recompute=False) -> sps.csc_array:
+        # Get the face-cell connectivity.
+        faces, cells, orient = sps.find(self.cell_faces)
+
+        match self.dim:
+            case 1:
+                # There are no ridges in 1D so we provide a default value of zero.
+                ridges = np.zeros_like(faces)
+            case 2 | 3:
+                # We expand the (cell, face) pairs to (cell, face, ridge) triplets. For
+                # each face in the pair-ordering, we look up its ridges in sub.
+                sub = self.face_ridges[:, faces]
+
+                # The ridges are given in the rows, and the columns correspond to the
+                # indices of the (cell, face) pairs.
+                ridges, pair_ind, fr_orient = sps.find(sub)
+
+                # Expand the arrays using the pair indices.
+                cells = cells[pair_ind]
+                faces = faces[pair_ind]
+                orient = orient[pair_ind]
+
+        triplets = np.vstack([cells, faces, ridges])
+
+        # Next, we compute the normal vector of the subsimplex on the face.
+        match self.dim:
+            case 1:
+                # The face is 0D and therefore not sub-divided
+                sub_normals = self.face_normals[:, faces]
+            case 2:
+                # The face is 1D and divided in two
+                sub_normals = self.face_normals[:, faces] / 2
+            case 3:
+                # The face is 2D and divided into multiple triangles. Each triangle has
+                # an area that is computable using a cross product.
+                start_nodes = self.ridge_peaks.indices[self.ridge_peaks.indptr[ridges]]
+                segment_1 = self.nodes[:, start_nodes] - self.face_centers[:, faces]
+                segment_2 = self.edge_tangents[:, ridges]
+
+                sub_normals = np.cross(segment_1, segment_2, axis=0) * fr_orient / 2
+
+        # Compute the signed subvolumes by dot product between the sub-face normal and
+        # the line segment connecting the face and cell centers.
+        sub_volumes = (
+            np.einsum(
+                "ij,ij->j",
+                self.face_centers[:, faces] - self.cell_centers[:, cells],
+                sub_normals * orient,
+            )
+            / self.dim
+        )
+
+        return triplets, sub_volumes
+
+    def compute_opposite_nodes(self, recompute: bool = False) -> sps.csc_array:
         """
         Computes a matrix containing the index of the opposite node
         for every (face, cell) pair. Sets it as an attribute for later use.
@@ -266,16 +329,16 @@ class Grid(pp.Grid):
             NotImplementedError: If the grid is not simplicial.
         """
         if recompute or not hasattr(self, "opposite_nodes"):
+            cell_nodes = self.cell_nodes()
+
             if self.dim == 0:
                 self.opposite_nodes = sps.csc_array((0, 1), dtype=int)
                 return self.opposite_nodes
 
-            if not self.is_simplicial():
+            if not np.all(cell_nodes.sum(axis=0) == self.dim + 1):
                 raise NotImplementedError(
                     "Grid is not simplicial; cannot compute opposite node."
                 )
-
-            cell_nodes = self.cell_nodes()
 
             faces, cells, _ = sps.find(self.cell_faces)
 
@@ -285,99 +348,30 @@ class Grid(pp.Grid):
 
         return self.opposite_nodes
 
-    def compute_barycentric_gradients(self, recompute: bool = False) -> np.ndarray:
-        r"""
-        Computes the gradients of the barycentric coordinates of each cell, constant on
-        the cell, in the ambient coordinates. Sets them as an attribute for later use.
-
-        The barycentric coordinate :math:`\lambda_i` of the vertex i vanishes on the
-        opposite face f, so that its gradient is
-        :math:`\nabla \lambda_i = -\frac{|f|}{d |c|} \boldsymbol{n}_f`, with
-        :math:`\boldsymbol{n}_f` the unit normal of f pointing out of the cell c,
-        tangent to the cell when the grid is embedded in a higher dimension.
-
-        Args:
-            recompute (bool): Whether to recompute the gradients. Defaults to False.
-
-        Returns:
-            np.ndarray: The gradients, of shape (3, dim + 1, num_cells), with the
-            vertices of each cell in the order of ``cell_nodes()``.
-
-        Raises:
-            NotImplementedError: If the grid is not simplicial.
-        """
-        if recompute or not hasattr(self, "barycentric_gradients"):
-            if not self.is_simplicial():
-                raise NotImplementedError(
-                    "Grid is not simplicial; cannot compute barycentric gradients."
-                )
-
-            # The face opposite to each vertex of each cell, (num_cells, dim + 1), with
-            # the vertices sorted as in cell_nodes(), and its orientation in the cell
-            opposite = self.compute_opposite_nodes()
-            shape = (self.num_cells, self.dim + 1)
-            nodes = opposite.data.reshape(shape)
-            faces = opposite.indices.reshape(shape)
-            faces = np.take_along_axis(faces, np.argsort(nodes, axis=1), axis=1)
-            cells = np.repeat(np.arange(self.num_cells), self.dim + 1)
-            orien = self.cell_faces[faces.ravel(), cells].reshape(shape)
-
-            # The scaled outward normals, (3, num_cells, dim + 1), to the gradients of
-            # shape (3, dim + 1, num_cells)
-            scaling = -orien / (self.dim * self.cell_volumes.reshape((-1, 1)))
-            grads = self.face_normals[:, faces] * scaling
-            self.barycentric_gradients = np.transpose(grads, (0, 2, 1))
-
-        return self.barycentric_gradients
-
-    def barycentric_to_coords(self, points: np.ndarray) -> np.ndarray:
-        r"""
-        Maps points given in barycentric coordinates to each cell K,
-
-        .. math::
-
-            x_K(\lambda) = \sum_{i = 0}^d \lambda_i x_{K, i},
-
-        with :math:`x_{K, i}` the vertices of K in the order of ``cell_nodes()``.
-
-        Args:
-            points (np.ndarray): The barycentric coordinates of the points, one per
-                row, (num_points, dim + 1).
-
-        Returns:
-            np.ndarray: The coordinates of the points in each cell, of shape
-            (3, num_points, num_cells).
-
-        Raises:
-            NotImplementedError: If the grid is not simplicial.
-        """
-        if not self.is_simplicial():
-            raise NotImplementedError(
-                "Grid is not simplicial; cannot map barycentric coordinates."
-            )
-
-        nodes = self.cell_nodes().indices.reshape((self.num_cells, self.dim + 1))
-        return np.einsum("pi,xci->xpc", points, self.nodes[:, nodes])
-
     def compute_edge_properties(self) -> None:
         """
-        Computes and stores the tangent vectors and lengths
-        of the grid edges (1D entities).
+        Computes and stores the connectivity, the tangent vectors and the lengths of
+        the grid edges (1D entities). The edge-node connectivity edge_nodes has the
+        entry -1 at the start and 1 at the end of each edge: the cell-face connectivity
+        through the nodes of the faces in 1D, face_ridges in 2D, ridge_peaks in 3D.
         """
         match self.dim:
             case 0:
+                self.edge_nodes = sps.csc_array((self.num_nodes, 0), dtype=int)
                 self.edge_tangents = np.zeros((0, pg.AMBIENT_DIM))
                 self.edge_lengths = np.zeros(0)
                 self.num_edges = 0
                 return
             case 1:
-                edge_nodes = self.cell_faces
+                # The edges are the cells, and their nodes are the ones of the faces,
+                # which do not need to have the same index
+                self.edge_nodes = sps.csc_array(self.face_nodes @ self.cell_faces)
             case 2:
-                edge_nodes = self.face_ridges
+                self.edge_nodes = self.face_ridges
             case 3:
-                edge_nodes = self.ridge_peaks
+                self.edge_nodes = self.ridge_peaks
 
-        self.edge_tangents = self.nodes @ edge_nodes
+        self.edge_tangents = self.nodes @ self.edge_nodes
         self.edge_lengths = np.sqrt(np.sum(self.edge_tangents**2, axis=0))
         self.num_edges = self.edge_lengths.size
 
@@ -386,10 +380,11 @@ class Grid(pp.Grid):
         Computes and stores the typical
         mesh size as the mean of the edge lengths.
         """
-        if self.dim == 0:
-            self.mesh_size = 0.0
-        else:
-            self.mesh_size = float(np.mean(self.edge_lengths))
+        match self.dim:
+            case 0:
+                self.mesh_size = 0.0
+            case 1 | 2 | 3:
+                self.mesh_size = float(np.mean(self.edge_lengths))
 
     def compute_rotation_matrix(self) -> None:
         """
@@ -402,7 +397,7 @@ class Grid(pp.Grid):
         else:
             self.rotation_matrix = np.eye(self.dim, pg.AMBIENT_DIM)
 
-    def copy(self, keep_history: bool = True):
+    def copy(self, keep_history: bool = True) -> "Grid":
         """
         Create a new instance with some attributes deep-copied from the grid.
 
@@ -417,20 +412,20 @@ class Grid(pp.Grid):
         """
         h = super().copy()
         h.history = list(self.history) if keep_history else []
-        pg.convert_from_pp(h)
+        h = pg.convert_from_pp(h)
 
         # Attributes added by PyGeoN, which are copied only if already computed
         copy_attributes = [
+            "edge_lengths",
+            "edge_nodes",
+            "edge_tangents",
+            "face_ridges",
+            "mesh_size",
+            "num_edges",
             "num_peaks",
             "num_ridges",
-            "ridge_peaks",
-            "face_ridges",
             "opposite_nodes",
-            "barycentric_gradients",
-            "num_edges",
-            "edge_tangents",
-            "edge_lengths",
-            "mesh_size",
+            "ridge_peaks",
             "rotation_matrix",
         ]
         for attr in copy_attributes:

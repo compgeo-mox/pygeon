@@ -1,7 +1,7 @@
 """Create grids from various sources."""
 
 import inspect
-from typing import Literal, cast, overload
+from typing import Any, Literal, cast, overload
 
 import numpy as np
 import porepy as pp
@@ -12,18 +12,18 @@ import pygeon as pg
 
 @overload
 def grid_from_domain(
-    domain: pp.Domain, mesh_size: float, as_mdg: Literal[False], **kwargs
+    domain: pp.Domain, mesh_size: float, as_mdg: Literal[False], **kwargs: Any
 ) -> pg.Grid: ...
 
 
 @overload
 def grid_from_domain(
-    domain: pp.Domain, mesh_size: float, as_mdg: bool = True, **kwargs
+    domain: pp.Domain, mesh_size: float, as_mdg: bool = True, **kwargs: Any
 ) -> pg.MixedDimensionalGrid: ...
 
 
 def grid_from_domain(
-    domain: pp.Domain, mesh_size: float, as_mdg: bool = True, **kwargs
+    domain: pp.Domain, mesh_size: float, as_mdg: bool = True, **kwargs: Any
 ) -> pg.Grid | pg.MixedDimensionalGrid:
     """
     Create a grid from a domain with a specified mesh size.
@@ -61,18 +61,18 @@ def grid_from_domain(
 
 @overload
 def grid_from_boundary_pts(
-    pts: np.ndarray, mesh_size: float, as_mdg: Literal[False], **kwargs
+    pts: np.ndarray, mesh_size: float, as_mdg: Literal[False], **kwargs: Any
 ) -> pg.Grid: ...
 
 
 @overload
 def grid_from_boundary_pts(
-    pts: np.ndarray, mesh_size: float, as_mdg: bool = True, **kwargs
+    pts: np.ndarray, mesh_size: float, as_mdg: bool = True, **kwargs: Any
 ) -> pg.MixedDimensionalGrid: ...
 
 
 def grid_from_boundary_pts(
-    pts: np.ndarray, mesh_size: float, as_mdg: bool = True, **kwargs
+    pts: np.ndarray, mesh_size: float, as_mdg: bool = True, **kwargs: Any
 ) -> pg.Grid | pg.MixedDimensionalGrid:
     """
     Create a 2D grid from a set of nodes, where portions of the boundary of the grid
@@ -101,23 +101,24 @@ def grid_from_boundary_pts(
 # Overloads to make mypy understand when we return a Grid or a MixedDimensionalGrid
 @overload
 def unit_grid(
-    dim: int, mesh_size: float, as_mdg: Literal[False], **kwargs
+    dim: int, mesh_size: float, as_mdg: Literal[False], **kwargs: Any
 ) -> pg.Grid: ...
 
 
 @overload
 def unit_grid(
-    dim: int, mesh_size: float, as_mdg: bool = True, **kwargs
+    dim: int, mesh_size: float, as_mdg: bool = True, **kwargs: Any
 ) -> pg.MixedDimensionalGrid: ...
 
 
 def unit_grid(
-    dim: int, mesh_size: float, as_mdg: bool = True, **kwargs
+    dim: int, mesh_size: float, as_mdg: bool = True, **kwargs: Any
 ) -> pg.Grid | pg.MixedDimensionalGrid:
     """
     Create a unit square or cube grid with a given mesh size. In dimension 0 and 1,
     and when structured is True, the grid is structured, with 1 / mesh_size cells
-    per direction; otherwise it is an unstructured simplicial grid.
+    per direction, rounded to the nearest integer; otherwise it is an unstructured
+    simplicial grid.
 
     Args:
         dim (int): The dimension of the grid.
@@ -132,18 +133,26 @@ def unit_grid(
     Returns:
         pg.Grid | pg.MixedDimensionalGrid: The mixed-dimensional grid, or its grid of
         the highest dimension if as_mdg is False.
+
+    Raises:
+        ValueError: If the dimension is not 0, 1, 2 or 3.
     """
+    if not 0 <= dim <= 3:
+        raise ValueError(f"The dimension must be 0, 1, 2 or 3, not {dim}.")
+
     if dim <= 1 or kwargs.get("structured", False):
-        num = np.array([1 / mesh_size] * dim, dtype=int)
+        # Rounded, since 1 / mesh_size may fall just below an integer, e.g. for 1 / 93
+        num = np.full(dim, round(1 / mesh_size))
         sd: pp.Grid
-        if dim == 0:
-            sd = pp.PointGrid(np.array([[0.0], [0.0], [0.0]]))
-        elif dim == 1:
-            sd = pp.CartGrid(num, np.ones(1))
-        elif dim == 2:
-            sd = pp.StructuredTriangleGrid(num, np.ones(dim))
-        else:
-            sd = pp.StructuredTetrahedralGrid(num, np.ones(dim))
+        match dim:
+            case 0:
+                sd = pp.PointGrid(np.array([[0.0], [0.0], [0.0]]))
+            case 1:
+                sd = pp.CartGrid(num, np.ones(1))
+            case 2:
+                sd = pp.StructuredTriangleGrid(num, np.ones(dim))
+            case 3:
+                sd = pp.StructuredTetrahedralGrid(num, np.ones(dim))
 
         if as_mdg:
             return pg.as_mdg(sd)

@@ -44,7 +44,9 @@ def graph_laplace_regularization(sd: pg.Grid, sliding: bool = True) -> pg.Grid:
     # Construct the Laplacian matrix
     match sd.dim:
         case 1:
-            incidence = sd.cell_faces
+            # The nodes of a cell are the ones of its faces, which do not need to
+            # have the same index
+            incidence = sd.face_nodes @ sd.cell_faces
         case 2:
             tags = sd.tags["domain_boundary_faces"]
             incidence = sd.face_ridges[:, np.logical_not(tags)]
@@ -86,7 +88,7 @@ def graph_laplace_dual_regularization(
 
     # create the new ghost cells based on the boundary faces
     ghost_cells = sps.diags(bd_faces, dtype=int).tocsc()
-    ghost_cells = ghost_cells[:, ghost_cells.nonzero()[1]]
+    ghost_cells = ghost_cells[:, sps.find(ghost_cells)[1]]
 
     # consider the sign of the normal vector at the boundary and switch it
     ghost_cells.eliminate_zeros()
@@ -136,7 +138,7 @@ def elasticity_regularization(
         pg.Grid: The regularized grid.
     """
     discr = pg.VecVLagrange1(key)
-    A = discr.assemble_stiff_matrix(sd)
+    A = discr.assemble_stiff_matrix_elasticity(sd)
     M = discr.assemble_mass_matrix(sd)
 
     # Assemble right-hand side
@@ -154,7 +156,7 @@ def elasticity_regularization(
 
 def compute_displacement(
     sd: pg.Grid,
-    A: sps.csc_matrix,
+    A: sps.csc_array,
     b: np.ndarray,
     coords: np.ndarray,
     ess: np.ndarray | None = None,
@@ -164,7 +166,7 @@ def compute_displacement(
 
     Args:
         sd (pg.Grid): The grid to regularize.
-        A (sps.csc_matrix): The system matrix.
+        A (sps.csc_array): The system matrix.
         b (np.ndarray): The right-hand side.
         coords (np.ndarray): The coordinates of the nodes in the graph.
         ess (np.ndarray | None): The fixed degrees of freedom. Defaults to None, the

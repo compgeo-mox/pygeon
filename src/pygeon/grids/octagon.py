@@ -1,12 +1,11 @@
 """Module for the octagon grid."""
 
 import numpy as np
-import scipy.sparse as sps
 
 import pygeon as pg
 
 
-class OctagonGrid(pg.Grid):
+class OctagonGrid(pg.PolygonGrid):
     """
     A structured grid with octagons and squares in the interior
     and triangles near the boundary.
@@ -31,16 +30,10 @@ class OctagonGrid(pg.Grid):
         if physdims is None:
             physdims = np.array([1.0, 1.0])
 
-        # Define the nodes as a 3 x num_nodes array
         nodes = self.compute_nodes(nx, physdims)
+        cell_nodes = self.compute_cell_nodes(nx)
 
-        # Compute face-node connectivity
-        face_nodes = self.compute_face_nodes(nx)
-
-        # Compute cell-face connectivity
-        cell_faces = self.compute_cell_faces(nx)
-
-        super().__init__(2, nodes, face_nodes, cell_faces, name)
+        super().__init__(nodes, cell_nodes, name)
 
     def compute_nodes(self, nx: np.ndarray, physdims: dict | np.ndarray) -> np.ndarray:
         """
@@ -53,41 +46,24 @@ class OctagonGrid(pg.Grid):
         Returns:
             np.ndarray: Array of node coordinates.
         """
-        # Compute the off-set for the coordinates of an octagon inside a unit square
-        offset = 1.0 / (2 + np.sqrt(2))
+        n_x, n_y = int(nx[0]), int(nx[1])
 
-        # Compute the nodes on the horizontal faces
-        horizontal_x = np.array([offset, 1 - offset] * nx[0])
-        horizontal_x += np.repeat(np.arange(nx[0]), 2)
-        horizontal_y = np.arange(nx[1] + 1)
+        # Offset of the octagon vertices from the corners of its bounding unit square
+        s = 1.0 / (2 + np.sqrt(2))
+        offsets = np.array([s, 1 - s])
 
-        meshgrid = np.meshgrid(horizontal_x, horizontal_y)
+        # Two nodes per octagon on each horizontal line, two per octagon on each
+        # vertical line, and the four corners of the domain
+        x_oct = (np.arange(n_x)[:, None] + offsets).ravel()
+        y_oct = (np.arange(n_y)[:, None] + offsets).ravel()
+        hx, hy = np.meshgrid(x_oct, np.arange(n_y + 1))
+        vx, vy = np.meshgrid(np.arange(n_x + 1), y_oct)
 
-        horizontal = np.vstack(
-            (meshgrid[0].ravel(), meshgrid[1].ravel(), np.zeros(meshgrid[0].size))
-        )
+        x = np.concatenate((hx.ravel(), vx.ravel(), [0, n_x, 0, n_x]))
+        y = np.concatenate((hy.ravel(), vy.ravel(), [0, 0, n_y, n_y]))
+        nodes = np.vstack((x, y, np.zeros_like(x)))
 
-        # Compute the nodes on the vertical faces
-        vertical_x = np.arange(nx[0] + 1)
-        vertical_y = np.array([offset, 1 - offset] * nx[1])
-        vertical_y += np.repeat(np.arange(nx[1]), 2)
-
-        meshgrid = np.meshgrid(vertical_x, vertical_y)
-
-        vertical = np.vstack(
-            (meshgrid[0].ravel(), meshgrid[1].ravel(), np.zeros(meshgrid[0].size))
-        )
-
-        # Include the corners
-        corners_coords = np.array(
-            [[0, nx[0], 0, nx[0]], [0, 0, nx[1], nx[1]], np.zeros(4)]
-        )
-
-        # Collect all nodes and rescale according to physdims
-        nodes = np.hstack((horizontal, vertical, corners_coords))
-        nodes = self.rescale_nodes(nodes, nx, physdims)
-
-        return nodes
+        return self.rescale_nodes(nodes, nx, physdims)
 
     def rescale_nodes(
         self, nodes: np.ndarray, nx: np.ndarray, physdims: dict | np.ndarray
@@ -103,340 +79,74 @@ class OctagonGrid(pg.Grid):
         Returns:
             np.ndarray: The rescaled nodes.
         """
-        xmin, ymin = 0.0, 0.0
-
         if isinstance(physdims, dict):
-            xmin = physdims.get("xmin", 0)
-            ymin = physdims.get("ymin", 0)
-
-            physdims = np.array(
+            xmin, ymin = physdims.get("xmin", 0), physdims.get("ymin", 0)
+            lengths = np.array(
                 [physdims.get("xmax", 1) - xmin, physdims.get("ymax", 1) - ymin]
             )
+        else:
+            xmin, ymin, lengths = 0.0, 0.0, np.asarray(physdims)
 
-        # Rescale according to physdims and nx
-        nodes[0, :] *= physdims[0] / nx[0]
-        nodes[1, :] *= physdims[1] / nx[1]
-
-        # Shift according to xmin and ymin
-        nodes[0, :] += xmin
-        nodes[1, :] += ymin
+        nodes[:2] *= (lengths / np.asarray(nx))[:, None]
+        nodes[:2] += [[xmin], [ymin]]
 
         return nodes
 
-    def compute_face_nodes(self, nx: np.ndarray) -> sps.csc_array:
+    def compute_cell_nodes(self, nx: np.ndarray) -> list[np.ndarray]:
         """
-        Compute the face-node connectivity matrix for an octagon grid.
+        Compute the nodes of each cell in counterclockwise order, grouped by cell type.
 
         Args:
             nx (np.ndarray): The number of octagons in the x and y directions.
 
         Returns:
-            sps.csc_array: The face-node connectivity matrix.
+            list[np.ndarray]: For each cell type, the nodes of its cells, of shape
+            (num_nodes_per_cell, num_cells).
         """
-        n_oct = nx[0] * nx[1]
-        n_hf = n_oct + nx[0]
-        n_vf = n_oct + nx[1]
-
-        # Compute the face-node connectivity
-
-        h_first = np.arange(0, 2 * n_hf, 2)
-        h_second = np.arange(1, 2 * n_hf + 1, 2)
-
-        v_indices = (2 * n_hf + np.arange(2 * n_vf)).reshape((-1, nx[0] + 1))
-        v_first = v_indices[::2, :].ravel()
-        v_second = v_indices[1::2, :].ravel()
-        corners = v_second[-1] + 1 + np.arange(4)
-
-        fn_row = []
-
-        # Horizontal
-        start_end = np.vstack((h_first, h_second)).ravel("F")
-        fn_row.append(start_end)
-
-        # Vertical
-        start_end = np.vstack((v_first, v_second)).ravel("F")
-        fn_row.append(start_end)
-
-        # South West
-        starts = h_first[: -nx[0]]
-
-        ends = v_first.reshape((-1, nx[0] + 1))
-        ends = ends[:, :-1].ravel()
-
-        start_end = np.vstack((starts, ends)).ravel("F")
-        fn_row.append(start_end)
-
-        # South East
-        starts = h_second[: -nx[0]]
-
-        ends = v_first.reshape((-1, nx[0] + 1))
-        ends = ends[:, 1:].ravel()
-
-        start_end = np.vstack((starts, ends)).ravel("F")
-        fn_row.append(start_end)
-
-        # North West
-        starts = h_first[nx[0] :]
-
-        ends = v_second.reshape((-1, nx[0] + 1))
-        ends = ends[:, :-1].ravel()
-
-        start_end = np.vstack((starts, ends)).ravel("F")
-        fn_row.append(start_end)
-
-        # North East
-        starts = h_second[nx[0] :]
-
-        ends = v_second.reshape((-1, nx[0] + 1))
-        ends = ends[:, 1:].ravel()
-
-        start_end = np.vstack((starts, ends)).ravel("F")
-        fn_row.append(start_end)
-
-        # Boundaries
-
-        # South
-        starts = h_second[: nx[0] - 1]
-        ends = h_first[1 : nx[0]]
-
-        start_end = np.vstack((starts, ends)).ravel("F")
-        fn_row.append(start_end)
-
-        # North
-        starts = h_second[-nx[0] : -1]
-        ends = h_first[n_hf - nx[0] + 1 :]
-
-        start_end = np.vstack((starts, ends)).ravel("F")
-        fn_row.append(start_end)
-
-        # West
-
-        starts = v_second[:: nx[0] + 1][:-1]
-        ends = v_first[:: nx[0] + 1][1:]
-
-        start_end = np.vstack((starts, ends)).ravel("F")
-        fn_row.append(start_end)
-
-        # East
-
-        starts = v_second[nx[0] :: nx[0] + 1][:-1]
-        ends = v_first[nx[0] :: nx[0] + 1][1:]
-
-        start_end = np.vstack((starts, ends)).ravel("F")
-        fn_row.append(start_end)
-
-        # Corners
-        fn_row.append(np.array([h_first[0], corners[0]]))
-        fn_row.append(np.array([v_first[0], corners[0]]))
-        fn_row.append(np.array([h_second[nx[0] - 1], corners[1]]))
-        fn_row.append(np.array([v_first[nx[0]], corners[1]]))
-        fn_row.append(np.array([h_first[-nx[0]], corners[2]]))
-        fn_row.append(np.array([v_second[-nx[0] - 1], corners[2]]))
-        fn_row.append(np.array([h_second[-1], corners[3]]))
-        fn_row.append(np.array([v_second[-1], corners[3]]))
-
-        fn_I = np.concatenate(fn_row)
-        fn_J = np.repeat(np.arange(fn_I.size / 2), 2).astype(int)
-
-        return sps.csc_array((np.ones(fn_I.size), (fn_I, fn_J)))
-
-    def compute_cell_faces(self, nx: np.ndarray) -> sps.csc_array:
-        """
-        Compute the faces of each cell in the octagon grid.
-
-        Args:
-            nx (np.ndarray): The number of octagons in the x and y directions.
-
-        Returns:
-            sps.csc_array: Sparse matrix representing the cell faces.
-        """
-        n_oct = nx[0] * nx[1]
-        n_hf = n_oct + nx[0]
-        n_vf = n_oct + nx[1]
-
-        cf_row = []
-        cf_col = []
-        cf_val = []
-
-        # Souths of octagons
-        cf_row.append(np.arange(n_oct))
-        cf_val.append(np.ones(n_oct))
-
-        # Norths of octagons
-        cf_row.append(nx[0] + np.arange(n_oct))
-        cf_val.append(-np.ones(n_oct))
-
-        # Easts of octagons
-        verticals = (n_hf + np.arange(n_vf)).reshape((-1, nx[0] + 1))
-        easts = verticals[:, :-1].ravel()
-
-        cf_row.append(easts)
-        cf_val.append(-np.ones(n_oct))
-
-        # Wests of octagons
-        wests = verticals[:, 1:].ravel()
-
-        cf_row.append(wests)
-        cf_val.append(np.ones(n_oct))
-
-        # South West
-        idx = n_hf + n_vf
-        cf_row.append(idx + np.arange(n_oct))
-        cf_val.append(-np.ones(n_oct))
-        idx += n_oct
-
-        # South East
-        cf_row.append(idx + np.arange(n_oct))
-        cf_val.append(np.ones(n_oct))
-        idx += n_oct
-
-        # North West
-        cf_row.append(idx + np.arange(n_oct))
-        cf_val.append(np.ones(n_oct))
-        idx += n_oct
-
-        # North East
-        cf_row.append(idx + np.arange(n_oct))
-        cf_val.append(-np.ones(n_oct))
-
-        cf_col.append(np.tile(np.arange(n_oct), 8))
-
-        # Squares
-        n_sqrs = (nx[0] - 1) * (nx[1] - 1)
-
-        # North East
-        idx = n_hf + n_vf
-        NE = np.reshape(idx + np.arange(n_oct), (-1, nx[0]))
-        cf_row.append(NE[1:, 1:].ravel())
-        cf_val.append(np.ones(n_sqrs))
-        idx += n_oct
-
-        # North West
-        NW = np.reshape(idx + np.arange(n_oct), (-1, nx[0]))
-        cf_row.append(NW[1:, :-1].ravel())
-        cf_val.append(-np.ones(n_sqrs))
-        idx += n_oct
-
-        # South East
-        SE = np.reshape(idx + np.arange(n_oct), (-1, nx[0]))
-        cf_row.append(SE[:-1, 1:].ravel())
-        cf_val.append(-np.ones(n_sqrs))
-        idx += n_oct
-
-        # South West
-        SW = np.reshape(idx + np.arange(n_oct), (-1, nx[0]))
-        cf_row.append(SW[:-1, :-1].ravel())
-        cf_val.append(np.ones(n_sqrs))
-
-        cf_col.append(np.tile(n_oct + np.arange(n_sqrs), 4))
-
-        # Boundary triangles
-        id_cell = n_oct + n_sqrs
-
-        # South
-        idx = n_hf + n_vf
-        cf_row.append(idx + np.arange(1, nx[0]))
-        cf_val.append(np.ones(nx[0] - 1))
-        idx += n_oct
-
-        cf_row.append(idx + np.arange(nx[0] - 1))
-        cf_val.append(-np.ones(nx[0] - 1))
-        idx += 3 * n_oct
-
-        cf_row.append(idx + np.arange(nx[0] - 1))
-        cf_val.append(np.ones(nx[0] - 1))
-
-        cf_col.append(np.tile(id_cell + np.arange(nx[0] - 1), 3))
-        id_cell += nx[0] - 1
-
-        # North
-        idx = n_hf + n_vf + 2 * n_oct
-        cf_row.append(idx + n_oct + np.arange(-nx[0] + 1, 0))
-        cf_val.append(-np.ones(nx[0] - 1))
-        idx += n_oct
-
-        cf_row.append(idx + n_oct + np.arange(-nx[0], -1))
-        cf_val.append(np.ones(nx[0] - 1))
-        idx += n_oct + nx[0] - 1
-
-        cf_row.append(idx + np.arange(nx[0] - 1))
-        cf_val.append(-np.ones(nx[0] - 1))
-
-        cf_col.append(np.tile(id_cell + np.arange(nx[0] - 1), 3))
-        id_cell += nx[0] - 1
-
-        # West
-        idx = n_hf + n_vf
-        indices = np.reshape(idx + np.arange(n_oct), (-1, nx[0]))
-        cf_row.append(indices[1:, 0])
-        cf_val.append(np.ones(nx[1] - 1))
-        idx += 2 * n_oct
-
-        indices = np.reshape(idx + np.arange(n_oct), (-1, nx[0]))
-        cf_row.append(indices[:-1, 0])
-        cf_val.append(-np.ones(nx[1] - 1))
-        idx += 2 * n_oct + 2 * (nx[0] - 1)
-
-        cf_row.append(idx + np.arange(nx[1] - 1))
-        cf_val.append(-np.ones(nx[1] - 1))
-
-        cf_col.append(np.tile(id_cell + np.arange(nx[1] - 1), 3))
-        id_cell += nx[1] - 1
-
-        # East
-        idx = n_hf + n_vf + n_oct
-        indices = np.reshape(idx + np.arange(n_oct), (-1, nx[0]))
-        cf_row.append(indices[1:, -1])
-        cf_val.append(-np.ones(nx[1] - 1))
-        idx += 2 * n_oct
-
-        indices = np.reshape(idx + np.arange(n_oct), (-1, nx[0]))
-        cf_row.append(indices[:-1, -1])
-        cf_val.append(np.ones(nx[1] - 1))
-        idx += n_oct + 2 * (nx[0] - 1) + (nx[1] - 1)
-
-        cf_row.append(idx + np.arange(nx[1] - 1))
-        cf_val.append(np.ones(nx[1] - 1))
-
-        cf_col.append(np.tile(id_cell + np.arange(nx[1] - 1), 3))
-        id_cell += nx[1] - 1
-
-        # Corners
-        idx += nx[1] - 1
-
-        # South West
-        diag = n_hf + n_vf
-        cf_row.append(np.array([idx, idx + 1, diag]))
-        cf_col.append(np.tile(id_cell, 3))
-        cf_val.append(np.array([-1, 1, 1]))
-        idx += 2
-        id_cell += 1
-
-        # South East
-        diag = n_hf + n_vf + n_oct + nx[0] - 1
-        cf_row.append(np.array([idx, idx + 1, diag]))
-        cf_col.append(np.tile(id_cell, 3))
-        cf_val.append(np.array([1, -1, -1]))
-        idx += 2
-        id_cell += 1
-
-        # North West
-        diag = n_hf + n_vf + 3 * n_oct - nx[0]
-        cf_row.append(np.array([idx, idx + 1, diag]))
-        cf_col.append(np.tile(id_cell, 3))
-        cf_val.append(np.array([1, -1, -1]))
-        idx += 2
-        id_cell += 1
-
-        # North East
-        diag = n_hf + n_vf + 4 * n_oct - 1
-        cf_row.append(np.array([idx, idx + 1, diag]))
-        cf_col.append(np.tile(id_cell, 3))
-        cf_val.append(np.array([-1, 1, 1]))
-
-        # Assemble
-        cf_I = np.concatenate(cf_row)
-        cf_J = np.concatenate(cf_col)
-        cf_V = np.concatenate(cf_val)
-
-        return sps.csc_array((cf_V, (cf_I, cf_J)))
+        n_x, n_y = int(nx[0]), int(nx[1])
+        n_hn = 2 * (n_y + 1) * n_x
+        n_vn = 2 * n_y * (n_x + 1)
+
+        # Node indices arranged like the grid: the first (left) and second (right) node
+        # on each horizontal line, the first (bottom) and second (top) node on each
+        # vertical line, and the four domain corners
+        h = np.arange(n_hn).reshape(n_y + 1, n_x, 2)
+        hf, hs = h[..., 0], h[..., 1]
+        v = (n_hn + np.arange(n_vn)).reshape(n_y, 2, n_x + 1)
+        vf, vs = v[:, 0], v[:, 1]
+        sw, se, nw, ne = n_hn + n_vn + np.arange(4)
+
+        # Nodes of each cell type in counterclockwise order
+        cell_types: list[list] = [
+            # Octagons
+            [
+                hf[:-1],
+                hs[:-1],
+                vf[:, 1:],
+                vs[:, 1:],
+                hs[1:],
+                hf[1:],
+                vs[:, :-1],
+                vf[:, :-1],
+            ],
+            # Squares between four octagons
+            [vs[:-1, 1:-1], hf[1:-1, 1:], vf[1:, 1:-1], hs[1:-1, :-1]],
+            # Triangles along the south, north, west, and east boundaries
+            [hs[0, :-1], hf[0, 1:], vf[0, 1:-1]],
+            [hs[-1, :-1], vs[-1, 1:-1], hf[-1, 1:]],
+            [vs[:-1, 0], hf[1:-1, 0], vf[1:, 0]],
+            [vs[:-1, -1], vf[1:, -1], hs[1:-1, -1]],
+            # Corner triangles SW, SE, NW, NE
+            [
+                [sw, se, nw, ne],
+                [hf[0, 0], vf[0, -1], vs[-1, 0], hs[-1, -1]],
+                [vf[0, 0], hs[0, -1], hf[-1, 0], vs[-1, -1]],
+            ],
+        ]
+
+        cell_nodes = []
+        for nodes in cell_types:
+            # One row per node of the cell type, one column per cell
+            cell_nodes.append(np.array([np.ravel(n) for n in nodes]))
+
+        return cell_nodes

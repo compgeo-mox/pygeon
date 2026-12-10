@@ -1,0 +1,27 @@
+//+
+// A row of tori, spaced along the x axis, joined and removed from the unit cube. The
+// parameters n_tori, spacing, major_radius, minor_radius, and mesh_size are prepended
+// by the caller.
+SetFactory("OpenCASCADE");
+For i In {1:n_tori}
+  x = 0.5 + (i - (n_tori + 1) / 2) * spacing;
+  Torus(i) = {x, 0.5, 0.5, major_radius, minor_radius, 2 * Pi};
+EndFor
+//+
+donuts = 1;
+If (n_tori > 1)
+  donuts = n_tori + 1;
+  BooleanUnion(donuts) = { Volume{1}; Delete; }{ Volume{2:n_tori}; Delete; };
+EndIf
+//+
+Mesh.CharacteristicLengthMax = mesh_size;
+
+Box(n_tori + 2) = {0, 0, 0, 1, 1, 1};
+//+
+BooleanDifference(n_tori + 3) = {
+  Volume{n_tori + 2}; Delete;
+}{
+  Volume{donuts}; Delete;
+};
+//+
+Physical Volume("1", 15) = {n_tori + 3};

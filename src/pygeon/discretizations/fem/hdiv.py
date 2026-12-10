@@ -32,7 +32,7 @@ class HDiv(pg.Discretization):
         Returns:
             Type[pg.Discretization]: The range discretization class.
         """
-        return pg.get_PwPolynomials(self.poly_order - 1, pg.SCALAR)
+        return self.get_PwPolynomials(self.poly_order - 1, pg.SCALAR)
 
     def assemble_adv_matrix(
         self, sd: pg.Grid, data: dict | None = None
@@ -48,12 +48,12 @@ class HDiv(pg.Discretization):
         accessible via pg.VECTOR_FIELD, and the second-order tensor :math:`K^{-1}`,
         accessible via pg.SECOND_ORDER_TENSOR, both constant per cell and given in the
         ambient coordinates. If not provided, :math:`\boldsymbol{\beta}` defaults to
-        :math:`(0, 0, 0)`, and :math:`K^{-1}` defaults to the identity tensor. On grids
-        of dimension lower than 3 only their components in the plane or the line of
-        the grid act, through the weight :math:`P K^{-1} P \boldsymbol{\beta}`, with
-        :math:`P` the projection on it, unless the entry "is_tangential" of data is
-        True: then their first dim components are taken as the ones in the coordinates
-        of ``sd.rotation_matrix``.
+        :math:`(0, 0, 0)`, and :math:`K^{-1}` defaults to the identity tensor. The
+        weight :math:`K^{-1} \boldsymbol{\beta}` is computed in the ambient
+        coordinates, and on grids of dimension lower than 3 its dot product with
+        :math:`\boldsymbol{u}`, tangent to the grid, takes its component
+        :math:`P K^{-1} \boldsymbol{\beta}`, with :math:`P` the projection on the
+        plane or the line of the grid.
 
         Since the weight :math:`K^{-1} \boldsymbol{\beta}` is constant on each cell,
         :math:`K^{-1} \boldsymbol{\beta} \cdot \boldsymbol{u}` is a piecewise
@@ -79,32 +79,27 @@ class HDiv(pg.Discretization):
         Returns:
             sps.csc_array: The advection matrix obtained from the discretization.
         """
-        # Retrieve the tensor and the vector field, in the ambient coordinates, and the
-        # weight K^{-1} beta, in the plane of the grid: P K^{-1} P beta, with P the
-        # projection on the plane
+        # Retrieve the tensor, of shape (3, 3, num_cells), and the vector field, of
+        # shape (3, num_cells), in the ambient coordinates
         inv_K = pg.get_cell_data(
             sd, data, self.keyword, pg.SECOND_ORDER_TENSOR, pg.MATRIX
         ).values
         V = pg.get_cell_data(sd, data, self.keyword, pg.VECTOR_FIELD, pg.VECTOR)
-        R = sd.rotation_matrix
-        # TODO: remove is_tangential, see #340
-        if data and data.get("is_tangential", False):
-            W_plane = np.einsum("abc,bc->ac", inv_K[: sd.dim, : sd.dim], V[: sd.dim])
-            W = R.T @ W_plane
-        else:
-            P = R.T @ R
-            W = P @ np.einsum("ijc,jc->ic", inv_K, P @ V)
+
+        # The weight K^{-1} beta on each cell, in the ambient coordinates. The dot
+        # product with u rotates it to the plane or the line of the grid
+        W = np.einsum("ijc,jc->ic", inv_K, V)
 
         # The dot product of u, in the vector piecewise polynomials of order k, with
         # the weight, in the piecewise polynomials of order k
-        vec_high = pg.get_PwPolynomials(self.poly_order, pg.VECTOR)()
+        vec_high = self.get_PwPolynomials(self.poly_order, pg.VECTOR)()
         dot = cast(pg.VecPwPolynomials, vec_high).assemble_dot_product(sd, W)
         proj = self.proj_to_PwPolynomials(sd)
 
         # Tested with v in the range of the divergence, the piecewise polynomials of
         # order k - 1, through their inclusion in the order k and its mass matrix
         low = cast(pg.PwPolynomials, self.get_range_discr_class(sd.dim)())
-        high = pg.get_PwPolynomials(self.poly_order, pg.SCALAR)()
+        high = self.get_PwPolynomials(self.poly_order, pg.SCALAR)()
         incl = low.proj_to_higher_PwPolynomials(sd)
         mass = high.assemble_mass_matrix(sd)
         adv = incl.T @ mass @ dot @ proj
@@ -169,7 +164,8 @@ class RT0(HDiv):
         )
 
         h_perp = np.zeros(sd.num_faces)
-        for face, cell in zip(*sd.cell_faces.nonzero()):
+        faces, cells, _ = sps.find(sd.cell_faces)
+        for face, cell in zip(faces, cells):
             dist = sd.face_centers[:, face] - sd.cell_centers[:, cell]
             h_perp_loc = dist.T @ inv_K.values[:, :, cell] @ dist
             norm_dist = np.linalg.norm(dist)
@@ -236,7 +232,9 @@ class RT0(HDiv):
         vals = np.zeros(self.ndof(sd))
 
         signs = sd.cell_faces.sum(axis=1)
-        func_vals = self.eval_func_at_coords(func, sd.face_centers[:, b_faces])
+        func_vals = self.eval_func_at_coords(
+            func, sd.face_centers[:, b_faces], pg.SCALAR
+        )
         vals[b_faces] = signs[b_faces] * func_vals
 
         return vals
@@ -385,7 +383,9 @@ class BDM1(HDiv):
         signs = sd.cell_faces.sum(axis=1)
 
         fn_bdry = sd.face_nodes[:, b_faces]
-        func_vals = self.eval_func_at_coords(func, sd.nodes[:, fn_bdry.indices])
+        func_vals = self.eval_func_at_coords(
+            func, sd.nodes[:, fn_bdry.indices], pg.SCALAR
+        )
         func_vals = func_vals.reshape((-1, b_faces.size), order="F")
 
         face_vals = signs[b_faces] * (local_mass @ func_vals)
@@ -482,7 +482,9 @@ class RT1(HDiv):
         """
         return dim * np.roll([1, 1, 0, 0], dim - 1)  # faces and cells
 
-    def local_dofs_of_cell(self, sd: pg.Grid, faces_loc: np.ndarray, c: int):
+    def local_dofs_of_cell(
+        self, sd: pg.Grid, faces_loc: np.ndarray, c: int
+    ) -> np.ndarray:
         """
         Compute the local degrees of freedom (DOFs) indices for a cell.
 
@@ -537,23 +539,24 @@ class RT1(HDiv):
         return nodes_loc, faces_loc, signs_loc
 
     def eval_basis_functions(
-        self, sd: pg.Grid, nodes_loc: np.ndarray, signs_loc: np.ndarray, volume: float
+        self, coords_loc: np.ndarray, signs_loc: np.ndarray, volume: float
     ) -> np.ndarray:
         """
         Evaluates the basis functions at the nodes and at the edge midpoints of a
-        cell.
+        cell, with the components in the plane or the line of the grid.
 
         Args:
-            sd (pg.Grid): The grid.
-            nodes_loc (np.ndarray): Nodes of the cell.
+            coords_loc (np.ndarray): Coordinates of the nodes of the cell in the plane
+                or the line of the grid, ``sd.rotation_matrix @ sd.nodes``, of shape
+                (dim, dim + 1).
             signs_loc (np.ndarray): Cell-face orientation signs.
             volume (float): Cell volume.
 
         Returns:
-            np.ndarray: An array Psi in which [i, 3*j : 3*(j + 1)] contains the values
-            of basis function phi_i at evaluation point j
+            np.ndarray: An array Psi in which [i, dim*j : dim*(j + 1)] contains the
+            values of basis function phi_i at evaluation point j
         """
-        dim = sd.dim
+        dim = coords_loc.shape[0]
 
         # We assign each basis function to a node opposite a face (opp_node)
         # and the node at which the dof is located (loc_node)
@@ -561,43 +564,36 @@ class RT1(HDiv):
         loc_nodes = np.repeat(np.arange(dim + 1), dim)
         signs = np.tile(signs_loc, dim)
 
-        # Compute the tangent in physical space by taking local indices
-        tangent = lambda i, j: sd.nodes[:, nodes_loc[j]] - sd.nodes[:, nodes_loc[i]]
+        # Compute the tangent in the plane of the grid by taking local indices
+        tangent = lambda i, j: coords_loc[:, j] - coords_loc[:, i]
 
-        # Helper functions psi_k as outlined in the notes in docs/RT1.md
+        # Helper functions psi_k as outlined in the notes in docs/reports/RT1.md
         edge_nodes = pg.PwQuadratics().get_local_edge_nodes(dim)
         n_edges = edge_nodes.shape[0]
 
         node_edges = np.array([np.nonzero(edge_nodes == n)[0] for n in range(dim + 1)])
 
-        psi_nodes = np.zeros((dim + 1, pg.AMBIENT_DIM * (dim + 1)))
-        psi_edges = np.zeros((dim + 1, pg.AMBIENT_DIM * n_edges))
+        psi_nodes = np.zeros((dim + 1, dim * (dim + 1)))
+        psi_edges = np.zeros((dim + 1, dim * n_edges))
 
         for edge, (i, j) in enumerate(edge_nodes):
-            psi_edges[i, pg.AMBIENT_DIM * edge : pg.AMBIENT_DIM * (edge + 1)] = (
-                tangent(i, j) / 4
-            )
-            psi_edges[j, pg.AMBIENT_DIM * edge : pg.AMBIENT_DIM * (edge + 1)] = (
-                tangent(j, i) / 4
-            )
+            psi_edges[i, dim * edge : dim * (edge + 1)] = tangent(i, j) / 4
+            psi_edges[j, dim * edge : dim * (edge + 1)] = tangent(j, i) / 4
 
         psi_k = np.hstack((psi_nodes, psi_edges))
 
         # Preallocation
-        Psi = np.zeros((dim * (dim + 2), pg.AMBIENT_DIM * (dim + 1 + n_edges)))
+        Psi = np.zeros((dim * (dim + 2), dim * (dim + 1 + n_edges)))
 
         # Evaluate the basis functions of the face-dofs
         for dof, (i, j) in enumerate(zip(loc_nodes, opp_nodes)):
             # Face-dofs are one at their respective nodes
-            Psi[dof, pg.AMBIENT_DIM * i : pg.AMBIENT_DIM * (i + 1)] = tangent(j, i)
+            Psi[dof, dim * i : dim * (i + 1)] = tangent(j, i)
             # Face-dofs are a half at the adjacent edges
             for edge in node_edges[i]:
-                Psi[
-                    dof,
-                    pg.AMBIENT_DIM * (dim + 1 + edge) : pg.AMBIENT_DIM
-                    * (dim + 1 + edge + 1),
-                ] = 0.5 * tangent(j, i)
-            # See docs/RT1.md
+                point = dim + 1 + edge
+                Psi[dof, dim * point : dim * (point + 1)] = 0.5 * tangent(j, i)
+            # See docs/reports/RT1.md
             Psi[dof] -= psi_k[j] - psi_k[i]
             Psi[dof] *= signs[dof]
 
@@ -624,7 +620,7 @@ class RT1(HDiv):
         # Preallocation
         basis = np.empty((pg.AMBIENT_DIM, sd.dim))
 
-        # As outlined in docs/RT1, the only nonzero basis function
+        # As outlined in docs/reports/RT1.md, the only nonzero basis function
         # at the center are the cell-based ones, given by
         # phi_k = sum_i lambda_k lambda_i tau_ki
         for ind in np.arange(sd.dim):
@@ -650,7 +646,7 @@ class RT1(HDiv):
         """
         # The divergence corresponds to the broken divergence in this case.
         proj = self.proj_to_PwPolynomials(sd)
-        pwp = pg.get_PwPolynomials(self.poly_order, pg.VECTOR)()
+        pwp = self.get_PwPolynomials(self.poly_order, pg.VECTOR)()
         pwp = cast(pg.VecPwPolynomials, pwp)
 
         return pwp.assemble_broken_div_matrix(sd) @ proj
@@ -673,14 +669,15 @@ class RT1(HDiv):
         interp_faces = pg.BDM1().interpolate(sd, func)
 
         # The cell dofs are determined by solving (d x d) linear systems, all the
-        # cells at once
-        func_at_centers = self.eval_func_at_coords(func, sd.cell_centers)
+        # cells at once, with the components in the plane or the line of the grid
+        R = sd.rotation_matrix
+        func_at_centers = R @ self.eval_func_at_coords(func, sd.cell_centers)
 
         # Nodes of each cell in increasing order, as the local nodes of the basis
-        # functions, with the coordinates along the first axis: shape
-        # (3, num_cells, dim + 1)
+        # functions, with the coordinates in the plane of the grid along the first
+        # axis: shape (dim, num_cells, dim + 1)
         cell_nodes = sd.cell_nodes().indices.reshape(sd.num_cells, -1)
-        nodes = sd.nodes[:, cell_nodes]
+        nodes = (R @ sd.nodes)[:, cell_nodes]
         centroids = nodes.mean(axis=2, keepdims=True)
 
         # The cell-based basis function i at the centroid x_c is
@@ -690,10 +687,10 @@ class RT1(HDiv):
         basis = (centroids - nodes[:, :, : sd.dim]) / scaling[:, None]
 
         # In each cell, the coefficients c_i such that sum_i c_i phi_i = f at the
-        # center, on the first dim components: a stack of (dim x dim) systems with
-        # the components as rows and the basis functions as columns
-        matrices = basis[: sd.dim].transpose(1, 0, 2)
-        rhs = func_at_centers[: sd.dim].T[:, :, None]
+        # center: a stack of (dim x dim) systems with the components as rows and the
+        # basis functions as columns
+        matrices = basis.transpose(1, 0, 2)
+        rhs = func_at_centers.T[:, :, None]
         coeffs = np.linalg.solve(matrices, rhs)[:, :, 0]
 
         # The dofs are ordered as (local, cell)
@@ -788,7 +785,7 @@ class RT1(HDiv):
         return sps.csc_array(sps.block_diag((bdm1_lumped, cell_dof_lumped)))
 
     @weak_cache
-    def proj_to_PwPolynomials(self, sd: pg.Grid):
+    def proj_to_PwPolynomials(self, sd: pg.Grid) -> sps.csc_array:
         r"""
         Constructs the projection matrix from the current finite element space to the
         VecPwQuadratics space. The projection operator :math:`\Pi` takes a function
@@ -817,12 +814,16 @@ class RT1(HDiv):
 
         opposite_nodes = sd.compute_opposite_nodes()
 
+        # Coordinates of the nodes in the plane or the line of the grid
+        coords = sd.rotation_matrix @ sd.nodes
+
         range_disc = pg.VecPwQuadratics()
 
-        n_dof_per_cell = [0, 9, 18, 30][sd.dim]
-        rearrange = np.reshape(np.arange(n_dof_per_cell), (pg.AMBIENT_DIM, -1)).ravel(
-            order="F"
-        )
+        # The basis functions are evaluated point by point, with the dim components
+        # of each point together, while the local dofs of VecPwQuadratics are ordered
+        # component by component
+        n_dof_per_cell = sd.dim * range_disc.base_discr.ndof_per_element(sd.dim)
+        rearrange = np.reshape(np.arange(n_dof_per_cell), (sd.dim, -1)).ravel(order="F")
 
         for c in range(sd.num_cells):
             nodes_loc, faces_loc, signs_loc = self.reorder_faces(
@@ -830,7 +831,7 @@ class RT1(HDiv):
             )
 
             Psi = self.eval_basis_functions(
-                sd, nodes_loc, signs_loc, sd.cell_volumes[c]
+                coords[:, nodes_loc], signs_loc, sd.cell_volumes[c]
             )
 
             Psi_i, Psi_j = np.nonzero(Psi)
@@ -840,7 +841,7 @@ class RT1(HDiv):
             loc_dofs = self.local_dofs_of_cell(sd, faces_loc, c)
 
             # Extract local dofs of VecPwQuadratics
-            ran_dofs = range_disc.local_dofs_of_cell(sd, c, pg.AMBIENT_DIM)
+            ran_dofs = range_disc.local_dofs_of_cell(sd, c)
             ran_dofs = ran_dofs[rearrange]
 
             # Save values of the local matrix in the global structure
@@ -851,4 +852,5 @@ class RT1(HDiv):
             idx += Psi_v.size
 
         # Construct the global matrices
-        return sps.csc_array((data_IJ[:idx], (rows_I[:idx], cols_J[:idx])))
+        shape = (range_disc.ndof(sd), self.ndof(sd))
+        return sps.csc_array((data_IJ[:idx], (rows_I[:idx], cols_J[:idx])), shape=shape)
