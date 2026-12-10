@@ -295,55 +295,19 @@ class PwPolynomials(pg.Discretization):
         .. math::
 
             \nabla u = \sum_{i = 0}^d \frac{\partial u}{\partial \lambda_i} \,
-            \nabla \lambda_i.
+            \nabla \lambda_i,
 
-        The two factors are assembled separately:
-
-        1. The derivatives :math:`\partial u / \partial \lambda_i` do not depend on
-           the cell: they map a polynomial of order k to one of order k - 1 in the
-           same barycentric coordinates. In the Bernstein basis they are the sparse
-           matrices :math:`D^B_i` of :meth:`pg.BernsteinBasis.derivatives`, and in
-           the Lagrange bases of the degrees of freedom they are
-           :math:`V_{k-1} D^B_i V_k^{-1}`, with the Bernstein--Vandermonde matrices
-           :math:`V_k` of :meth:`pg.BernsteinBasis.to_lagrange`. Since the degrees of
-           freedom are numbered (basis function) * num_cells + (cell), the same
-           local matrix on all the cells is its Kronecker product with the identity,
-           and the d + 1 derivatives stacked give the gradient in the barycentric
-           coordinates, from :math:`\mathbb{P}_k(\Omega)` to
-           :math:`[\mathbb{P}_{k-1}(\Omega)]^{d + 1}`,
-
-           .. math::
-
-               \partial = \begin{bmatrix} V_{k-1} D^B_0 V_k^{-1} \\ \vdots \\
-               V_{k-1} D^B_d V_k^{-1} \end{bmatrix} \otimes I.
-
-        2. The gradients :math:`\nabla \lambda_i` carry the geometry: they are
-           constant on each cell, in the plane or the line of the grid as the
-           components of :class:`pg.VecPwPolynomials`, and they are the broken
-           gradients of the basis functions of :class:`pg.PwLinears`, read from
-           :meth:`pg.PwLinears.assemble_broken_grad_matrix`. The component a of
-           the chain rule multiplies the derivative i by
-           :math:`(\nabla \lambda_i)_a` on each cell, i.e. by the block matrix
-           :math:`\Lambda`, from
-           :math:`[\mathbb{P}_{k-1}(\Omega)]^{d + 1}` to
-           :math:`[\mathbb{P}_{k-1}(\Omega)]^d`, with the diagonal blocks
-
-           .. math::
-
-               \Lambda_{ai} = \operatorname{diag}((\nabla \lambda_i)_a),
-
-           whose values are repeated on all the degrees of freedom of each cell.
-
-        The broken gradient is then
+        i.e. the broken gradient is
 
         .. math::
 
             \nabla_h = \Lambda \partial,
 
-        with the components in blocks of rows, as in :class:`pg.VecPwPolynomials`.
-        For k = 1 the gradient is in :class:`pg.PwConstants`, whose degrees of
-        freedom are the integrals on the cells, so that :math:`\Lambda` is also
-        multiplied by the cell volumes.
+        with the derivatives :math:`\partial` in the barycentric coordinates of
+        :meth:`assemble_partial_lambda`, which do not depend on the cell, and the
+        gradients :math:`\Lambda` of the barycentric coordinates of
+        :meth:`assemble_grad_lambda`, which carry the geometry. The components are in
+        blocks of rows, as in :class:`pg.VecPwPolynomials`.
 
         Args:
             sd (pg.Grid): The grid.
@@ -351,46 +315,121 @@ class PwPolynomials(pg.Discretization):
         Returns:
             sps.csc_array: The assembled broken gradient matrix.
         """
+        partial = self.assemble_partial_lambda(sd)
+        Lambda = self.assemble_grad_lambda(sd)
+
+        # The sum over the barycentric coordinates leaves round-off where the
+        # gradients cancel, e.g. on the components where grad (lambda_i + lambda_j) = 0
+        return pg.drop_small_entries((Lambda @ partial).tocsc())
+
+    def assemble_partial_lambda(self, sd: pg.Grid) -> sps.csc_array:
+        r"""
+        Assembles the derivatives :math:`\partial u / \partial \lambda_i` in the
+        barycentric coordinates, from :math:`\mathbb{P}_k(\Omega)` to
+        :math:`[\mathbb{P}_{k-1}(\Omega)]^{d + 1}`. They do not depend on the cell:
+        they map a polynomial of order k to one of order k - 1 in the same barycentric
+        coordinates. In the Bernstein basis they are the sparse matrices
+        :math:`D^B_i` of :meth:`pg.BernsteinBasis.derivatives`, and in the Lagrange
+        bases of the degrees of freedom they are :math:`V_{k-1} D^B_i V_k^{-1}`, with
+        the Bernstein--Vandermonde matrices :math:`V_k` of
+        :meth:`pg.BernsteinBasis.to_lagrange`. Stacked, and the same on every cell,
+
+        .. math::
+
+            \partial = \begin{bmatrix} V_{k-1} D^B_0 V_k^{-1} \\ \vdots \\
+            V_{k-1} D^B_d V_k^{-1} \end{bmatrix} \otimes I.
+
+        Args:
+            sd (pg.Grid): The grid.
+
+        Returns:
+            sps.csc_array: The derivatives, one block of rows per barycentric
+            coordinate.
+        """
         dim, k = sd.dim, self.poly_order
         basis, low = pg.BernsteinBasis(dim, k), pg.BernsteinBasis(dim, k - 1)
 
-        # The gradient in the barycentric coordinates, the same on every cell, from the
-        # Lagrange coefficients of order k to the ones of order k - 1 through the
-        # Bernstein basis, one block of rows per barycentric coordinate
+        # From the Lagrange coefficients of order k to the ones of order k - 1 through
+        # the Bernstein basis, one block of rows per barycentric coordinate
         local = [
             low.to_lagrange() @ D_i @ basis.to_bernstein()
             for D_i in basis.derivatives()
         ]
-        partial = self.assemble_from_local(np.vstack(local), np.ones(sd.num_cells))
+        return self.assemble_from_local(np.vstack(local), np.ones(sd.num_cells))
 
-        # The gradients of the barycentric coordinates in the plane of the grid,
-        # grad_lambda[a, i, c] for the component a, the vertex i and the cell c. The
-        # broken gradient of P1 maps the dof i * nc + c, the basis function of the
-        # vertex i of the cell c, to the dofs a * nc + c of the piecewise constants,
-        # the integrals on the cell of the components of its gradient
-        nc = sd.num_cells
-        grad_p1 = pg.PwLinears(self.keyword).assemble_broken_grad_matrix(sd)
-        rows, cols, vals = sps.find(grad_p1)
-        cells = rows % nc
-        grad_lambda = np.zeros((dim, dim + 1, nc))
-        grad_lambda[rows // nc, cols // nc, cells] = vals / sd.cell_volumes[cells]
+    def assemble_grad_lambda(self, sd: pg.Grid) -> sps.csc_array:
+        r"""
+        Assembles the gradients of the barycentric coordinates of
+        :meth:`compute_grad_lambda` as the block matrix :math:`\Lambda`, from
+        :math:`[\mathbb{P}_{k-1}(\Omega)]^{d + 1}` to
+        :math:`[\mathbb{P}_{k-1}(\Omega)]^d`, that multiplies the derivative i by the
+        component a of :math:`\nabla \lambda_i` on each cell, with the diagonal blocks
 
-        # Scaled to the degrees of freedom of the order k - 1
-        grad_lambda *= self.dof_scaling(sd, k - 1)
+        .. math::
 
-        # The block matrix Lambda, with the blocks diag((grad lambda_i)_a): the values
-        # are constant on each cell, so repeated on all its degrees of freedom
-        num_low = low.multi_indices.shape[0]
-        Lambda = sps.block_array(
-            [
-                [sps.diags_array(np.tile(g, num_low)) for g in grad_a]
-                for grad_a in grad_lambda
-            ]
-        )
+            \Lambda_{ai} = \operatorname{diag}((\nabla \lambda_i)_a),
 
-        # The sum over the barycentric coordinates leaves round-off where the
-        # gradients cancel, e.g. on the components where grad (lambda_i + lambda_j) = 0
-        return pg.drop_small_entries(sps.csc_array(Lambda @ partial))
+        whose values are repeated on all the degrees of freedom of each cell. For
+        k = 1 the gradient is in :class:`pg.PwConstants`, whose degrees of freedom are
+        the integrals on the cells, so that :math:`\Lambda` is also multiplied by the
+        cell volumes.
+
+        Args:
+            sd (pg.Grid): The grid.
+
+        Returns:
+            sps.csc_array: The block matrix of the gradients.
+        """
+        # The gradients, scaled to the degrees of freedom of the order k - 1
+        low_order = self.poly_order - 1
+        grad_lambda = self.compute_grad_lambda(sd) * self.dof_scaling(sd, low_order)
+
+        # The diagonal blocks Lambda_ai = diag((grad lambda_i)_a), with the values of
+        # each cell repeated on all its degrees of freedom of the order k - 1
+        num_low = len(pg.BernsteinBasis(sd.dim, low_order).multi_indices)
+        grad_lambda = np.tile(grad_lambda, num_low)
+        blocks = [
+            [sps.diags_array(grad_lambda[a, i]) for i in range(sd.dim + 1)]
+            for a in range(sd.dim)
+        ]
+        return sps.block_array(blocks).tocsc()
+
+    def compute_grad_lambda(self, sd: pg.Grid) -> np.ndarray:
+        r"""
+        Computes the gradients of the barycentric coordinates on each cell. On a cell
+        K, the gradient of :math:`\lambda_i` is normal to the face f opposite to the
+        vertex :math:`x_i`,
+
+        .. math::
+
+            \nabla \lambda_i = -\frac{s_{fK} \, n_f}{d \, |K|},
+
+        with :math:`n_f` the normal of f scaled by its area and :math:`s_{fK}` its
+        orientation in K, so that :math:`s_{fK} \, n_f` points out of K.
+
+        Args:
+            sd (pg.Grid): The grid.
+
+        Returns:
+            np.ndarray: The gradients, grad_lambda[a, i, c] for the component a in the
+            plane or the line of the grid, the vertex i, and the cell c.
+        """
+        # Each face f of each cell c, with the node of c opposite to f
+        opposite_nodes = sd.compute_opposite_nodes().tocoo()
+        faces, cells = opposite_nodes.row, opposite_nodes.col
+
+        # The dof i * nc + c of the basis function of the opposite node, the vertex i
+        # of c
+        vertex_dofs = self.get_vertex_dof_lookup_array(sd)[opposite_nodes.data, cells]
+
+        # The outward normals of the faces, in the plane of the grid
+        orientations = sd.cell_faces[faces, cells]
+        normals = sd.rotation_matrix @ (sd.face_normals[:, faces] * orientations)
+
+        # The gradients, one column per vertex dof, i.e. per vertex i and cell c
+        grad_lambda = np.zeros((sd.dim, (sd.dim + 1) * sd.num_cells))
+        grad_lambda[:, vertex_dofs] = -normals / (sd.dim * sd.cell_volumes[cells])
+        return grad_lambda.reshape((sd.dim, sd.dim + 1, sd.num_cells))
 
     def assemble_stiff_matrix(
         self, sd: pg.Grid, _data: dict | None = None
@@ -800,36 +839,22 @@ class PwLinears(PwPolynomials):
         """
         return np.eye(dim + 1), np.full(dim + 1, 1 / (dim + 1))
 
-    def assemble_broken_grad_matrix(self, sd: pg.Grid) -> sps.csc_array:
+    def assemble_partial_lambda(self, sd: pg.Grid) -> sps.csc_array:
         r"""
-        Assembles the broken (element-wise) gradient matrix for the given grid.
-        This operator maps to the vector-valued piecewise constants
-        :class:`pg.VecPwConstants` from :math:`u \in \mathbb{P}_1(\Omega)`
-        and is used for computing :math:`\nabla_h u` element-wise.
+        Assembles the derivatives :math:`\partial u / \partial \lambda_i` in the
+        barycentric coordinates, from :math:`\mathbb{P}_1(\Omega)` to
+        :math:`[\mathbb{P}_0(\Omega)]^{d + 1}`. Since the degrees of freedom are the
+        values at the vertices, :math:`u = \sum_i u_i \lambda_i` on each cell and the
+        derivative in :math:`\lambda_i` is the dof of the vertex i: the derivatives
+        are the identity.
 
         Args:
             sd (pg.Grid): The grid.
 
         Returns:
-            sps.csc_array: The assembled broken gradient matrix.
+            sps.csc_array: The identity, of size ndof.
         """
-        opposite_nodes = sd.compute_opposite_nodes().tocoo()
-        faces = opposite_nodes.row
-        cells = opposite_nodes.col
-        orien = sd.cell_faces[faces, cells]
-        nodes = opposite_nodes.data
-
-        vecp0_dofs = np.arange(sd.dim * sd.num_cells).reshape((sd.dim, -1))
-        rows_I = vecp0_dofs[:, cells].ravel()
-
-        dof_lookup = self.get_vertex_dof_lookup_array(sd)
-        cols_J = np.tile(dof_lookup[nodes, cells], sd.dim)
-
-        normals = sd.rotation_matrix @ sd.face_normals
-        grads = -normals[:, faces] * orien / sd.dim
-        data_IJ = grads.ravel()
-
-        return sps.csc_array((data_IJ, (rows_I, cols_J)))
+        return sps.eye_array(self.ndof(sd)).tocsc()
 
 
 class PwQuadratics(PwPolynomials):
