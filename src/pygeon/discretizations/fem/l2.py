@@ -502,7 +502,8 @@ class PwPolynomials(pg.Discretization):
             L_{ij} = \sum_q w_q \varphi_i(\mu_q) \varphi_j(\mu_q),
 
         with the values of the basis functions at the points :math:`\mu_q` given by
-        the Bernstein polynomials there, :math:`B_k(\mu) V_k^{-1}`.
+        the Bernstein polynomials there, :math:`B_k(\mu) V_k^{-1}`, see
+        :meth:`pg.BernsteinBasis.eval_lagrange`.
 
         Args:
             dim (int): The dimension of the grid.
@@ -512,7 +513,7 @@ class PwPolynomials(pg.Discretization):
         """
         points, weights = self.get_lumped_quadrature(dim)
         basis = pg.BernsteinBasis(dim, self.poly_order)
-        values = basis.eval(points) @ basis.to_bernstein()
+        values = basis.eval_lagrange(points)
 
         return values.T @ (weights[:, None] * values)
 
@@ -604,8 +605,8 @@ class PwPolynomials(pg.Discretization):
         are its values at the nodes :math:`\lambda_\beta` of order k + 1. From the
         degrees of freedom of order k, the Bernstein coefficients are
         :math:`V_k^{-1} u`, and the values follow from the Bernstein polynomials
-        :math:`B_k` at those nodes, see :meth:`pg.BernsteinBasis.eval`, the same on
-        every cell,
+        :math:`B_k` at those nodes, see :meth:`pg.BernsteinBasis.eval_lagrange`, the
+        same on every cell,
 
         .. math::
 
@@ -619,7 +620,7 @@ class PwPolynomials(pg.Discretization):
         """
         k, dim = self.poly_order, sd.dim
         basis, high = pg.BernsteinBasis(dim, k), pg.BernsteinBasis(dim, k + 1)
-        local = basis.eval(high.lagrange_nodes()) @ basis.to_bernstein()
+        local = basis.eval_lagrange(high.lagrange_nodes())
 
         # From the degrees of freedom of the order k to the ones of the order k + 1
         scaling = self.dof_scaling(sd, k + 1) / self.dof_scaling(sd, k)
@@ -632,7 +633,8 @@ class PwPolynomials(pg.Discretization):
         :math:`\lambda_c = (1, \dots, 1) / (d + 1)` in barycentric coordinates on
         every cell. As in :meth:`proj_to_higher_PwPolynomials`, the values there
         follow from the Bernstein coefficients :math:`V_k^{-1} u` and the Bernstein
-        polynomials at :math:`\lambda_c`, the same on every cell,
+        polynomials at :math:`\lambda_c`, the same on every cell, see
+        :meth:`pg.BernsteinBasis.eval_lagrange`,
 
         .. math::
 
@@ -647,7 +649,7 @@ class PwPolynomials(pg.Discretization):
         k, dim = self.poly_order, sd.dim
         basis = pg.BernsteinBasis(dim, k)
         barycenter = np.full((1, dim + 1), 1 / (dim + 1))
-        local = basis.eval(barycenter) @ basis.to_bernstein()
+        local = basis.eval_lagrange(barycenter)
 
         return self.assemble_from_local(local, np.ones(sd.num_cells))
 
@@ -676,13 +678,14 @@ class PwPolynomials(pg.Discretization):
            :math:`x_K(\mu) = \sum_i \mu_i x_{K, i}`, with :math:`x_{K, i}` the
            vertices of K in the order of ``cell_nodes()``.
 
-        3. The interpolant is the polynomial with these values: its Bernstein
-           coefficients c solve :math:`B_k(\mu) c = f(x_K(\mu))`, see
-           :meth:`pg.BernsteinBasis.eval`, so that its degrees of freedom are
+        3. The interpolant is the polynomial with these values: its degrees of
+           freedom u solve :math:`B_k(\mu) V_k^{-1} u = f(x_K(\mu))`, with the
+           values of the Lagrange basis at the points of
+           :meth:`pg.BernsteinBasis.eval_lagrange`, so that
 
            .. math::
 
-               u_K = V_k B_k(\mu)^{-1} f(x_K(\mu)),
+               u_K = \left( B_k(\mu) V_k^{-1} \right)^{-1} f(x_K(\mu)),
 
            with the same local matrix on every cell.
 
@@ -713,9 +716,8 @@ class PwPolynomials(pg.Discretization):
         values = self.eval_func_at_coords(func, coords.reshape((3, -1)))
         values = values.reshape((-1, sd.num_cells))
 
-        # From the values at the points to the ones at the nodes, through the
-        # Bernstein coefficients
-        local = basis.to_lagrange() @ np.linalg.inv(basis.eval(points))
+        # From the values at the points to the ones at the nodes
+        local = np.linalg.inv(basis.eval_lagrange(points))
         return (local @ values).ravel()
 
 

@@ -172,6 +172,26 @@ class BernsteinBasis:
         """
         return np.linalg.inv(self.to_lagrange())
 
+    def eval_lagrange(self, points: np.ndarray) -> np.ndarray:
+        r"""
+        Evaluates the Lagrange basis, of the nodes of :meth:`lagrange_nodes`, at the
+        points given in barycentric coordinates, through the Bernstein coefficients
+        of its polynomials,
+
+        .. math::
+
+            B^k(\lambda) V^{-1}.
+
+        Args:
+            points (np.ndarray): The barycentric coordinates of the points, one per
+                row.
+
+        Returns:
+            np.ndarray: The values, one row per point and one column per polynomial
+            of the Lagrange basis.
+        """
+        return self.eval(points) @ self.to_bernstein()
+
     def mass(self, other: "BernsteinBasis") -> np.ndarray:
         r"""
         The inner products of the polynomials of this basis, of order m (rows), with
