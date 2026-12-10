@@ -55,7 +55,7 @@ class PwPolynomials(pg.Discretization):
 
         L \otimes \operatorname{diag}(w_K),
 
-    which is how all the generic methods are built.
+    which is how all the generic methods are built, see :meth:`assemble_from_local`.
 
     **Bernstein basis.** The local matrices are computed in the Bernstein basis of
     :class:`pg.BernsteinBasis`, where the mass matrix, the derivatives, and the
@@ -216,11 +216,26 @@ class PwPolynomials(pg.Discretization):
         """
         weight = pg.get_cell_data(sd, data, self.keyword, pg.WEIGHT)
         scaling = self.dof_scaling(sd, self.poly_order)
-        diag_weight = sps.diags_array(sd.cell_volumes * weight / scaling**2)
+        return self.assemble_from_local(
+            local_mass, sd.cell_volumes * weight / scaling**2
+        )
 
-        M = sps.csc_array(sps.kron(local_mass, diag_weight))
-        M.eliminate_zeros()
-        return M
+    def assemble_from_local(
+        self, local: np.ndarray, cell_factors: np.ndarray
+    ) -> sps.csc_array:
+        r"""
+        Assembles the operator given by the same local matrix L on every cell, up to
+        a factor :math:`w_K` per cell, as :math:`L \otimes \operatorname{diag}(w_K)`.
+
+        Args:
+            local (np.ndarray): The local matrix L.
+            cell_factors (np.ndarray): The factor :math:`w_K` of each cell.
+
+        Returns:
+            sps.csc_array: The assembled operator.
+        """
+        exact_local = pg.drop_small_entries(local)
+        return sps.kron(exact_local, sps.diags_array(cell_factors), format="csc")
 
     def assemble_diff_matrix(self, sd: pg.Grid) -> sps.csc_array:
         """
@@ -316,7 +331,7 @@ class PwPolynomials(pg.Discretization):
             low.to_lagrange() @ D_i @ basis.to_bernstein()
             for D_i in basis.derivatives()
         ]
-        partial = sps.kron(np.vstack(local), sps.eye_array(sd.num_cells))
+        partial = self.assemble_from_local(np.vstack(local), np.ones(sd.num_cells))
 
         # The gradients of the barycentric coordinates in the plane of the grid,
         # grad_lambda[a, i, c] for the component a, the vertex i and the cell c. The
@@ -343,7 +358,9 @@ class PwPolynomials(pg.Discretization):
             ]
         )
 
-        return sps.csc_array(Lambda @ partial)
+        # The sum over the barycentric coordinates leaves round-off where the
+        # gradients cancel, e.g. on the components where grad (lambda_i + lambda_j) = 0
+        return pg.drop_small_entries(sps.csc_array(Lambda @ partial))
 
     def assemble_stiff_matrix(
         self, sd: pg.Grid, _data: dict | None = None
@@ -523,8 +540,7 @@ class PwPolynomials(pg.Discretization):
 
         # From the degrees of freedom of the order k to the ones of the order k - 1
         scaling = self.dof_scaling(sd, k - 1) / self.dof_scaling(sd, k)
-        proj = sps.kron(local, sps.diags_array(scaling))
-        return sps.csc_array(proj)
+        return self.assemble_from_local(local, scaling)
 
     def proj_to_higher_PwPolynomials(self, sd: pg.Grid) -> sps.csc_array:
         r"""
@@ -556,8 +572,7 @@ class PwPolynomials(pg.Discretization):
 
         # From the degrees of freedom of the order k to the ones of the order k + 1
         scaling = self.dof_scaling(sd, k + 1) / self.dof_scaling(sd, k)
-        proj = sps.kron(local, sps.diags_array(scaling))
-        return sps.csc_array(proj)
+        return self.assemble_from_local(local, scaling)
 
     def eval_at_cell_centers(self, sd: pg.Grid) -> sps.csc_array:
         r"""
@@ -583,8 +598,7 @@ class PwPolynomials(pg.Discretization):
         barycenter = np.full((1, dim + 1), 1 / (dim + 1))
         local = basis.eval(barycenter) @ basis.to_bernstein()
 
-        evaluation = sps.kron(local, sps.eye_array(sd.num_cells))
-        return sps.csc_array(evaluation)
+        return self.assemble_from_local(local, np.ones(sd.num_cells))
 
     def interpolate(
         self, sd: pg.Grid, func: Callable[[np.ndarray], np.ndarray]
