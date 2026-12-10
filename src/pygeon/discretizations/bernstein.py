@@ -1,6 +1,6 @@
 """The Bernstein basis on the reference simplex and its change to the Lagrange basis."""
 
-from itertools import combinations_with_replacement
+from itertools import combinations, product
 from math import factorial
 
 import numpy as np
@@ -71,21 +71,24 @@ class BernsteinBasis:
                        [1, 0, 1],
                        [0, 1, 1]])
         """
-        # Each choice, with repetition, of k vertices gives the multi-index that
-        # counts how many times each vertex is chosen
-        alphas = [
-            np.bincount(np.array(choice, dtype=int), minlength=self.dim + 1)
-            for choice in combinations_with_replacement(range(self.dim + 1), self.order)
-        ]
+        # The order 0 has the only multi-index zero, on no vertex
+        if self.order == 0:
+            return np.zeros((1, self.dim + 1), dtype=int)
 
-        # Sorted by the dimension of the subsimplex (vertices, edges, faces,
-        # interior), then by the subsimplex, in the order of the combinations of its
-        # vertices, and then decreasingly within the subsimplex
-        def subsimplex_order(alpha: np.ndarray) -> tuple:
-            support = np.flatnonzero(alpha)
-            return support.size, tuple(support), tuple(-alpha)
+        alphas = []
+        # The subsimplices by dimension: the vertices, the edges, the faces, and the
+        # interior, each one given by its vertices in lexicographic order
+        for sub_dim in range(self.dim + 1):
+            for vertices in combinations(range(self.dim + 1), sub_dim + 1):
+                # The values of alpha on these vertices, all positive and with sum k,
+                # in decreasing lexicographic order
+                for values in product(range(self.order, 0, -1), repeat=sub_dim + 1):
+                    if sum(values) == self.order:
+                        alpha = np.zeros(self.dim + 1, dtype=int)
+                        alpha[list(vertices)] = values
+                        alphas.append(alpha)
 
-        return np.array(sorted(alphas, key=subsimplex_order))
+        return np.array(alphas)
 
     def lagrange_nodes(self) -> np.ndarray:
         r"""
