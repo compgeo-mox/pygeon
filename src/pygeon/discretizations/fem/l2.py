@@ -253,6 +253,36 @@ class PwPolynomials(pg.Discretization):
         """
         return sps.csc_array((0, self.ndof(sd)))
 
+    def get_vertex_dof_lookup_array(self, sd: pg.Grid) -> sps.csc_array:
+        """
+        Assembles a lookup matrix L with the property L[node, cell] = dof_index, the
+        degree of freedom of the basis function of the vertex node in cell, with the
+        sparsity of ``sd.cell_nodes()``. The vertices are the first d + 1 local
+        basis functions, so that the dof of the vertex i of the cell c is
+        i * num_cells + c.
+
+        Args:
+            sd (pg.Grid): The grid.
+
+        Returns:
+            sps.csc_array: The lookup matrix.
+
+        Raises:
+            NotImplementedError: For the piecewise constants, which have no degrees
+                of freedom at the vertices.
+        """
+        if self.poly_order == 0:
+            raise NotImplementedError("The piecewise constants have no vertex dofs")
+
+        # The dofs of the vertices of each cell, (num_cells, d + 1), in the order of
+        # the nodes of the cell in sd.cell_nodes()
+        nc = sd.num_cells
+        vertex_dofs = np.arange(sd.dim + 1) * nc + np.arange(nc)[:, None]
+
+        dof_array = sd.cell_nodes().astype(int)
+        dof_array.data = vertex_dofs.ravel()
+        return dof_array
+
     def assemble_broken_grad_matrix(self, sd: pg.Grid) -> sps.csc_array:
         r"""
         Assembles the broken (element-wise) gradient matrix for the given grid, from
@@ -770,23 +800,6 @@ class PwLinears(PwPolynomials):
         """
         return np.eye(dim + 1), np.full(dim + 1, 1 / (dim + 1))
 
-    def get_dof_lookup_array(self, sd: pg.Grid) -> sps.csc_array:
-        """
-        Assembles a lookup matrix L with the property L[node, cell] = dof_index, with
-        the sparsity of ``sd.cell_nodes()``.
-
-        Args:
-            sd (pg.Grid): The grid.
-
-        Returns:
-            sps.csc_array: The lookup matrix.
-        """
-        dof_array = sd.cell_nodes().astype("int")
-        ndof = self.ndof(sd)
-        dof_array.data = np.reshape(np.arange(ndof), (sd.num_cells, -1), "F").ravel()
-
-        return dof_array
-
     def assemble_broken_grad_matrix(self, sd: pg.Grid) -> sps.csc_array:
         r"""
         Assembles the broken (element-wise) gradient matrix for the given grid.
@@ -809,7 +822,7 @@ class PwLinears(PwPolynomials):
         vecp0_dofs = np.arange(sd.dim * sd.num_cells).reshape((sd.dim, -1))
         rows_I = vecp0_dofs[:, cells].ravel()
 
-        dof_lookup = self.get_dof_lookup_array(sd)
+        dof_lookup = self.get_vertex_dof_lookup_array(sd)
         cols_J = np.tile(dof_lookup[nodes, cells], sd.dim)
 
         normals = sd.rotation_matrix @ sd.face_normals

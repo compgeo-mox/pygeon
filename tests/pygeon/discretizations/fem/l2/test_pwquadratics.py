@@ -72,6 +72,12 @@ def test_assemble_mass_matrix(discr, ref_sd):
     assert M.nnz == num_nonzeros, f"{M.nnz} stored entries, {num_nonzeros} nonzero"
 
 
+def test_get_vertex_dof_lookup_array(discr, ref_sd):
+    # On a single cell, the vertex i has the dof i, followed by the dofs of the edges
+    vertex_dofs = discr.get_vertex_dof_lookup_array(ref_sd).toarray().ravel()
+    assert np.array_equal(vertex_dofs, np.arange(ref_sd.dim + 1)), vertex_dofs
+
+
 def test_source(discr, unit_sd_2d):
     func = lambda _: 2
     source = discr.source_term(unit_sd_2d, func)
