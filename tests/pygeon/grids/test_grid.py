@@ -107,15 +107,10 @@ def multiple_concave_quads() -> pg.Grid:
     nodes = np.array(
         [[0, 0.5, 1, 0.5, 0.5, 0.5], [0, 0.5, 0, 1, -0.5, -1], np.zeros(6)]
     )
-    indices = np.array([0, 1, 1, 2, 2, 3, 3, 0, 0, 5, 5, 2, 2, 4, 4, 0])
-    face_nodes = sps.csc_array((np.ones(16), indices, np.arange(0, 17, 2)))
-    cell_faces_j = np.repeat(np.arange(3), 4)
-    cell_faces_i = np.array([0, 1, 2, 3, 7, 6, 1, 0, 4, 5, 6, 7])
-    cell_faces_v = np.array([1, 1, 1, 1, -1, -1, -1, -1, 1, 1, 1, 1])
-    cell_faces = sps.csc_array((cell_faces_v, (cell_faces_i, cell_faces_j)))
+    # Nodes of each cell in counterclockwise order, one row per cell
+    cell_nodes = np.array([[0, 1, 2, 3], [0, 4, 2, 1], [0, 5, 2, 4]])
 
-    sd = pp.Grid(2, nodes, face_nodes, cell_faces, "concave")
-    pg.convert_from_pp(sd)
+    sd = pg.PolygonGrid(nodes, [cell_nodes.T], "concave")
     sd.compute_geometry()
 
     return sd
