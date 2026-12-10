@@ -130,23 +130,6 @@ class PwPolynomials(pg.Discretization):
         """
         return sd.num_cells * np.arange(self.ndof_per_element(sd.dim)) + c
 
-    def get_local_dof_multi_indices(self, dim: int) -> np.ndarray:
-        r"""
-        Returns the multi-indices of the local degrees of freedom: the row i is the
-        multi-index :math:`\alpha` of the local degree of freedom i, the value at the
-        node :math:`\lambda = \alpha / k`, with :math:`\lambda_j` the barycentric
-        coordinate of the vertex j of the cell in the order of ``sd.cell_nodes()``.
-        See the table in the docstring of the class and
-        :meth:`pg.BernsteinBasis.compute_multi_indices`.
-
-        Args:
-            dim (int): The dimension of the grid.
-
-        Returns:
-            np.ndarray: The multi-indices, of shape (ndof_per_element, dim + 1).
-        """
-        return pg.BernsteinBasis(dim, self.poly_order).multi_indices
-
     def assemble_mass_matrix(
         self, sd: pg.Grid, data: dict | None = None
     ) -> sps.csc_array:
@@ -869,8 +852,8 @@ class PwQuadratics(PwPolynomials):
     def get_local_edge_nodes(self, dim: int) -> np.ndarray:
         """
         Lists the local edge-node connectivity in the cell: the pairs of local nodes,
-        in lexicographic order, read from the local degrees of freedom of the edges,
-        see :meth:`pg.PwPolynomials.get_local_dof_multi_indices`.
+        in lexicographic order, read from the multi-indices of the local degrees of
+        freedom of the edges, see :meth:`pg.BernsteinBasis.compute_multi_indices`.
 
         Args:
             dim (int): Dimension.
@@ -882,7 +865,8 @@ class PwQuadratics(PwPolynomials):
         """
         # The multi-indices of the edges follow the ones of the dim + 1 vertices, and
         # their nonzero entries are the two vertices of the edge
-        edge_alphas = self.get_local_dof_multi_indices(dim)[dim + 1 :]
+        multi_indices = pg.BernsteinBasis(dim, self.poly_order).multi_indices
+        edge_alphas = multi_indices[dim + 1 :]
         return np.nonzero(edge_alphas)[1].reshape((-1, 2))
 
     def get_lumped_quadrature(self, dim: int) -> tuple[np.ndarray, np.ndarray]:
