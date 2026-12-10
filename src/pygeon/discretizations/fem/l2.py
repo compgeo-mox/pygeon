@@ -235,7 +235,7 @@ class PwPolynomials(pg.Discretization):
             sps.csc_array: The assembled operator.
         """
         exact_local = pg.drop_small_entries(local)
-        return sps.kron(exact_local, sps.diags_array(cell_factors), format="csc")
+        return sps.kron(exact_local, sps.diags_array(cell_factors)).tocsc()
 
     def assemble_diff_matrix(self, sd: pg.Grid) -> sps.csc_array:
         """
