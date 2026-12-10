@@ -8,19 +8,18 @@ import sympy as sp
 import pygeon as pg
 
 
-def test_broken_directional_derivative(discr_class, field, tilted_sd):
+def test_broken_directional_derivative(discr, field, tilted_sd):
     # With u in the space and beta constant, both in the ambient coordinates,
     # beta . grad u on the grid is (P beta) . grad u, with P the projection on the
     # plane of the grid, for each component of u in the plane: a polynomial of one
     # order less, interpolated exactly by the piecewise polynomials of that order
-    if discr_class.tensor_order == pg.MATRIX:
+    if discr.tensor_order == pg.MATRIX:
         pytest.skip("Only implemented for scalar- and vector-valued discretizations")
-    if discr_class.poly_order == 0:
+    if discr.poly_order == 0:
         pytest.skip("No piecewise polynomials of negative order")
 
     sd = tilted_sd
     P = sd.rotation_matrix.T @ sd.rotation_matrix
-    discr = discr_class("test")
 
     beta = np.array([1.0, 2.0, 3.0])
     beta_on_grid = P @ beta
@@ -42,12 +41,11 @@ def test_broken_directional_derivative(discr_class, field, tilted_sd):
     assert np.allclose(dir_der @ u_h, f_h)
 
 
-def test_cochain_property(discr_class, unit_sd):
-    discr = discr_class("test")
+def test_cochain_property(discr, unit_sd):
     try:
         range_discr = discr.get_range_discr_class(unit_sd.dim)(discr.keyword)
     except NotImplementedError:
-        pytest.skip(f"No differential of {discr_class.__name__} in {unit_sd.dim}D")
+        pytest.skip(f"No differential of {type(discr).__name__} in {unit_sd.dim}D")
 
     Diff = discr.assemble_diff_matrix(unit_sd)
     range_Diff = range_discr.assemble_diff_matrix(unit_sd)
@@ -56,11 +54,10 @@ def test_cochain_property(discr_class, unit_sd):
     assert np.allclose(prod.data, 0)
 
 
-def test_eval_at_cc(discr_class, unit_sd):
-    if discr_class is pg.VBDM1:
+def test_eval_at_cc(discr, unit_sd):
+    if isinstance(discr, pg.VBDM1):
         pytest.skip("No evaluation at the cell centers")
 
-    discr = discr_class("test")
     Pi_child = discr.eval_at_cell_centers(unit_sd)
     Pi_super = pg.Discretization.eval_at_cell_centers(discr, unit_sd)
 
@@ -68,16 +65,15 @@ def test_eval_at_cc(discr_class, unit_sd):
 
 
 @pytest.mark.parametrize("tilted", [False, True])
-def test_interpolate_and_eval(discr_class, field, tilted, unit_sd, tilted_sd):
+def test_interpolate_and_eval(discr, field, tilted, unit_sd, tilted_sd):
     # The functions are given in the ambient coordinates, and their evaluation at the
     # cell centers is in the ambient coordinates as well, projected on the plane of
     # the grid: f for a scalar, P f for a vector and P F P for a matrix
-    if discr_class is pg.VBDM1:
+    if isinstance(discr, pg.VBDM1):
         pytest.skip("No evaluation at the cell centers")
 
     sd = tilted_sd if tilted else unit_sd
     P = sd.rotation_matrix.T @ sd.rotation_matrix
-    discr = discr_class("test")
 
     func = pg.exact.to_callable(field)
     match discr.tensor_order:
@@ -92,17 +88,13 @@ def test_interpolate_and_eval(discr_class, field, tilted, unit_sd, tilted_sd):
     assert np.allclose(eval_h, known.reshape((-1, sd.num_cells)).ravel())
 
 
-def test_inner_products_are_invariant_under_rotation(
-    discr_class, field, unit_sd, request
-):
+def test_inner_products_are_invariant_under_rotation(discr, field, unit_sd, request):
     # Rotating the grid by Q, a field f to f(Q^T x), Q f(Q^T x) or Q f(Q^T x) Q^T for
     # a scalar, a vector or a matrix, and the tensor K to Q K Q^T, the inner products
     # of the interpolants do not change, since all the data are given in the ambient
     # coordinates. The matrices themselves change, unless the dofs do not depend on
     # the orientation of the grid, as the fluxes of the H(div) spaces
-    if discr_class is pg.VBDM1:
-        if unit_sd.dim != 2:
-            pytest.skip("VBDM1 is only defined in 2D")
+    if isinstance(discr, pg.VBDM1):
         request.applymarker(
             pytest.mark.xfail(reason="Wrong on grids out of the xy plane, see #391")
         )
@@ -116,9 +108,16 @@ def test_inner_products_are_invariant_under_rotation(
         "assemble_mass_matrix_cosserat",
         "assemble_lumped_matrix_cosserat",
     ]
-    methods = [method for method in methods if hasattr(discr_class, method)]
-    no_lumped = (pg.PwMConstants, pg.PwMLinears, pg.VecPwMConstants, pg.VecPwMLinears)
-    if discr_class in no_lumped or discr_class is pg.VBDM1:
+    methods = [method for method in methods if hasattr(discr, method)]
+    no_lumped = (
+        pg.PwMConstants,
+        pg.PwMLinears,
+        pg.VecPwMConstants,
+        pg.VecPwMLinears,
+        pg.MatPwMConstants,
+        pg.VBDM1,
+    )
+    if isinstance(discr, no_lumped):
         methods = [method for method in methods if "lumped" not in method]
     if unit_sd.dim == 1:
         methods = [method for method in methods if "cosserat" not in method]
@@ -130,7 +129,7 @@ def test_inner_products_are_invariant_under_rotation(
 
     # The field and the field rotated with Q
     func = pg.exact.to_callable(field)
-    match discr_class.tensor_order:
+    match discr.tensor_order:
         case pg.SCALAR:
             rotated_func = lambda x: func(Q.T @ x)
         case pg.VECTOR:
@@ -140,7 +139,6 @@ def test_inner_products_are_invariant_under_rotation(
 
     K = np.array([[3.0, 1.0, 0.5], [1.0, 2.0, 0.3], [0.5, 0.3, 1.0]])
     params = {pg.LAME_MU: 0.7, pg.LAME_LAMBDA: 1.3, pg.LAME_MU_COSSERAT: 0.4}
-    discr = discr_class("test")
 
     # The inner products of the interpolant with itself, one row for each grid
     energies = np.empty((2, len(methods)))
@@ -156,3 +154,37 @@ def test_inner_products_are_invariant_under_rotation(
     assert np.allclose(energies[0], energies[1]), (
         f"Energies of {methods}: {energies[0]} on the grid, {energies[1]} rotated"
     )
+
+
+def check_methods_on_grid(discr: pg.Discretization, sd: pg.Grid) -> None:
+    """
+    Check that the dofs, the mass and differential matrices, the interpolation and the
+    evaluation at the cell centers are defined on the grid, with consistent shapes.
+    """
+    ndof = discr.ndof(sd)
+
+    mass = discr.assemble_mass_matrix(sd)
+    assert mass.shape == (ndof, ndof), f"mass {mass.shape}, ndof {ndof}"
+
+    diff = discr.assemble_diff_matrix(sd)
+    assert diff.shape[1] == ndof, f"diff {diff.shape}, ndof {ndof}"
+
+    value_shape = (pg.AMBIENT_DIM,) * discr.tensor_order
+    func = lambda x: np.ones(value_shape + (x.shape[1],))
+    interp = discr.interpolate(sd, func)
+    assert interp.shape == (ndof,), f"interpolant {interp.shape}, ndof {ndof}"
+
+    # VBDM1 does not implement the evaluation at the cell centers, in any dimension
+    if not isinstance(discr, pg.VBDM1):
+        eval_cc = discr.eval_at_cell_centers(sd)
+        assert eval_cc.shape[1] == ndof, f"evaluation {eval_cc.shape}, ndof {ndof}"
+
+
+def test_methods_on_dims(discr, unit_sd):
+    check_methods_on_grid(discr, unit_sd)
+
+
+def test_methods_on_point_grid(discr_class, ref_sd_0d):
+    if 0 not in discr_class.dims:
+        pytest.skip(f"{discr_class.__name__} is not defined in 0D")
+    check_methods_on_grid(discr_class("test"), ref_sd_0d)

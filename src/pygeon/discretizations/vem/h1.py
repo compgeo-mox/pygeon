@@ -14,6 +14,9 @@ class VLagrange1(pg.VDiscretization, pg.Lagrange1):
     planar faces, following the Hitchhiker's guide to the virtual element method.
     """
 
+    dims = (1, 2, 3)
+    """Dimensions of the grids on which the discretization is defined"""
+
     def proj_to_PwPolynomials(self, sd: pg.Grid) -> sps.csc_array:
         r"""
         Computes the projection onto the monomials. Returns the coefficients

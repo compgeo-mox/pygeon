@@ -16,6 +16,9 @@ class VecVRT0(pg.VecDiscretization):
     tensor_order = pg.MATRIX
     """Matrix-valued discretization"""
 
+    dims = (1, 2, 3)
+    """Dimensions of the grids on which the discretization is defined"""
+
     def __init__(self, keyword: str = pg.UNITARY_DATA) -> None:
         r"""
         Initialize the vector virtual RT0 discretization class.

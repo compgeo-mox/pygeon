@@ -35,7 +35,6 @@ SRC_WITHOUT_TESTS = {
     # to be added after the restructuring
     "discretizations/fem/symmat_l2.py",
     "discretizations/fvm/fvm_disc.py",
-    "discretizations/fvm/tpfa.py",
     "discretizations/vec_discretization.py",
     "grids/mortar_grid.py",
     "numerics/restrictions.py",

@@ -18,6 +18,9 @@ class PwMConstants(pg.VDiscretization, pg.PwConstants):
     barycentric P1 when projecting to a higher order.
     """
 
+    dims = (0, 1, 2, 3)
+    """Dimensions of the grids on which the discretization is defined"""
+
     def proj_to_higher_PwPolynomials(self, sd: pg.Grid) -> sps.csc_array:
         r"""
         Projects from P0 to P1 monomials. The projection operator :math:`\Pi` takes a
@@ -40,6 +43,9 @@ class PwMLinears(pg.VDiscretization, pg.PwLinears):
     Class implementing the monomial basis for the linears :math:`\mathbb{P}_1(\Omega)
     \subset L^2(\Omega)`, for a polytopal grid :math:`\Omega \subset \mathbb{R}^d`.
     """
+
+    dims = (1, 2, 3)
+    """Dimensions of the grids on which the discretization is defined"""
 
     def assemble_mass_matrix(
         self, sd: pg.Grid, data: dict | None = None
