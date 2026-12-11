@@ -87,3 +87,11 @@ def test_transpose(block_mat):
     M_T = pg.bmat.transpose(M)
 
     assert np.all(sps.block_array(M_T).toarray() == sps.block_array(M).toarray().T)
+
+
+def test_mat_multiplication_error(block_mat):
+    """
+    Test the error for block matrices of incompatible sizes
+    """
+    with pytest.raises(ValueError):
+        pg.bmat.multiply(block_mat, block_mat[:2])

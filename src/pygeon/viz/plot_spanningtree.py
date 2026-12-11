@@ -32,13 +32,17 @@ def plot_spanningtree(
             - draw_cotree (bool): Plot the tree spanning the nodes. Defaults to False.
             - start_color (str): Color of the "starting" cells, next to the boundary.
               Defaults to "green".
+
+    Raises:
+        NotImplementedError: If the grid is not two-dimensional.
     """
     if isinstance(mdg, pg.Grid):
         mdg = pg.as_mdg(mdg)
 
     sd_top = mdg.subdomains()[0]
 
-    assert mdg.dim_max() == 2, "Only 2D grids are supported."
+    if mdg.dim_max() != 2:
+        raise NotImplementedError("Only 2D grids are supported.")
 
     draw_grid = kwargs.get("draw_grid", True)
     draw_tree = kwargs.get("draw_tree", True)

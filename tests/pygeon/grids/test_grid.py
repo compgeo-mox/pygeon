@@ -247,3 +247,8 @@ def test_num_entities(unit_sd):
 def test_num_entities_of_point_grid(ref_sd_0d):
     # a point grid has a single cell and no nodes
     assert np.array_equal(ref_sd_0d.num_entities(), [1, 0, 0, 0])
+
+
+def test_simplicial_subgrid_of_point_grid(ref_sd_0d):
+    with pytest.raises(ValueError):
+        ref_sd_0d.compute_simplicial_subgrid()

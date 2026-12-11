@@ -44,3 +44,9 @@ def test_plot_spanningtree_save_image(spt_sd_pair):
         # Check that file was created
         assert fig_path.exists()
         assert fig_path.stat().st_size > 0
+
+
+def test_plot_spanningtree_error_in_3d(unit_sd_3d):
+    spt = pg.SpanningTree(unit_sd_3d)
+    with pytest.raises(NotImplementedError):
+        pg.plot_spanningtree(spt, unit_sd_3d)

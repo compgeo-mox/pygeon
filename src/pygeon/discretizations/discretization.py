@@ -111,9 +111,6 @@ class Discretization(abc.ABC):
         Returns:
             Type[pg.PwPolynomials] | Type[pg.VecPwPolynomials]: The corresponding
             piecewise polynomial discretization class.
-
-        Raises:
-            KeyError: If the polynomial or the tensor order is not supported.
         """
         return pg.get_PwPolynomials(poly_order, tensor_order)
 
@@ -429,12 +426,6 @@ class Discretization(abc.ABC):
         Returns:
             sps.csc_array: The directional derivative matrix.
         """
-        assert self.tensor_order < pg.MATRIX, (
-            f"The broken directional derivative is only implemented for scalar- and "
-            f"vector-valued discretizations, while {type(self).__name__} has tensor "
-            f"order {self.tensor_order}."
-        )
-
         grad_space = self.get_broken_grad_discr()(self.keyword)
         dot = grad_space.assemble_dot_product(sd, vector_field)
 
@@ -554,9 +545,6 @@ class VDiscretization(Discretization):
         Returns:
             Type[pg.PwPolynomials] | Type[pg.VecPwPolynomials]: The corresponding
             piecewise polynomial discretization class.
-
-        Raises:
-            KeyError: If the polynomial or the tensor order is not supported.
         """
         return pg.get_PwMonomials(poly_order, tensor_order)
 
