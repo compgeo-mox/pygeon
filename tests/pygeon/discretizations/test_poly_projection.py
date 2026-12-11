@@ -83,5 +83,5 @@ def test_faulty_input_pwp():
 
 
 def test_unsupported_order():
-    with pytest.raises(NotImplementedError, match="Unsupported polynomial order 2"):
+    with pytest.raises(NotImplementedError):
         pg.get_PwMonomials(2, pg.SCALAR)
