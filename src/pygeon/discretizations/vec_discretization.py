@@ -230,9 +230,6 @@ class VecDiscretization(pg.Discretization):
 
         Returns:
             sps.csc_array: The divergence matrix.
-
-        Raises:
-            NotImplementedError: If the discretization is not vector-valued.
         """
         grad = self.assemble_broken_grad_matrix(sd)
         grad_space = cast(
@@ -258,9 +255,6 @@ class VecDiscretization(pg.Discretization):
 
         Returns:
             sps.csc_array: The curl matrix.
-
-        Raises:
-            NotImplementedError: If the discretization is not vector-valued.
         """
         grad = self.assemble_broken_grad_matrix(sd)
         grad_space = cast(
