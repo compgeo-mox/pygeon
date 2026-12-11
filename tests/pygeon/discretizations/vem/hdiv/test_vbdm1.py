@@ -1,6 +1,7 @@
 """Module contains specific tests for the virtual BDM1 discretization."""
 
 import numpy as np
+import porepy as pp
 import pytest
 
 import pygeon as pg
@@ -22,20 +23,39 @@ def test_mass_matrix(discr, ref_square):
     M_known = (
         np.array(
             [
-                [17, -9, 0, 0, -9, 13, 0, 0],
-                [-9, 17, 0, 0, 13, -9, 0, 0],
-                [0, 0, 17, -9, 0, 0, -9, 13],
-                [0, 0, -9, 17, 0, 0, 13, -9],
-                [-9, 13, 0, 0, 17, -9, 0, 0],
-                [13, -9, 0, 0, -9, 17, 0, 0],
-                [0, 0, -9, 13, 0, 0, 17, -9],
-                [0, 0, 13, -9, 0, 0, -9, 17],
+                [28, -16, 0, 3, -16, 22, 3, 0],
+                [-16, 28, -3, 0, 22, -16, 0, -3],
+                [0, -3, 28, -16, -3, 0, -16, 22],
+                [3, 0, -16, 28, 0, 3, 22, -16],
+                [-16, 22, -3, 0, 28, -16, 0, -3],
+                [22, -16, 0, 3, -16, 28, 3, 0],
+                [3, 0, -16, 22, 0, 3, 28, -16],
+                [0, -3, 22, -16, -3, 0, -16, 28],
             ]
         )
-        / 48
+        / 72
     )
 
     assert matrix_equals(M.todense(), M_known)
+
+
+def test_mass_matrix_on_simplices(discr, unit_sd_2d):
+    # On triangles the mass matrix is the one of BDM1, also with a tensor and a weight
+    K = np.array([[3.0, 1.0, 0.0], [1.0, 2.0, 0.0], [0.0, 0.0, 1.0]])
+    params = {
+        pg.SECOND_ORDER_TENSOR: pg.constant_tensor(unit_sd_2d.num_cells, K),
+        pg.WEIGHT: 1 + unit_sd_2d.cell_centers[0],
+    }
+    data = pp.initialize_data({}, "test", params)
+
+    M = discr.assemble_mass_matrix(unit_sd_2d, data)
+    M_known = pg.BDM1("test").assemble_mass_matrix(unit_sd_2d, data)
+    assert matrix_equals(M.todense(), M_known.todense())
+
+
+def test_error_in_3d(discr, unit_sd_3d):
+    with pytest.raises(NotImplementedError, match="only implemented in 2D, not 3D"):
+        discr.assemble_mass_matrix(unit_sd_3d)
 
 
 def test_proj_to_VRT0(discr, ref_square):
@@ -68,9 +88,14 @@ def test_diff_matrix(discr, ref_square):
     assert matrix_equals(D.todense(), D_known)
 
 
-def test_eval_at_cc(discr, ref_square):
-    with pytest.raises(NotImplementedError):
-        discr.eval_at_cell_centers(ref_square)
+def test_interpolate_and_eval(discr, unit_poly_sd):
+    # The linear vector fields are in the space, also on polygonal cells
+    func = lambda x: np.array([1 + x[0] - 2 * x[1], 3 * x[0] + x[1], 0 * x[0]])
+    eval_h = discr.eval_at_cell_centers(unit_poly_sd) @ discr.interpolate(
+        unit_poly_sd, func
+    )
+
+    assert np.allclose(eval_h, func(unit_poly_sd.cell_centers).ravel())
 
 
 def test_interpolate(discr, ref_square):
