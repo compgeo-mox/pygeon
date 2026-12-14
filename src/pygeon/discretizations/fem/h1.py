@@ -142,8 +142,8 @@ class Lagrange1(Lagrange):
     poly_order = 1
     """Polynomial degree of the basis functions"""
 
-    dims = (0, 1, 2, 3)
-    """Dimensions of the grids on which the discretization is defined"""
+    defined_on_dim = np.array([True, True, True, True])
+    """Defined also on the point grid"""
 
     def ndof_per_entity(self, dim: int) -> np.ndarray:
         """
@@ -215,10 +215,15 @@ class Lagrange1(Lagrange):
         Returns:
             sps.csc_array: The evaluation matrix.
         """
-        eval = sps.csc_array(sd.cell_nodes())
-        num_nodes = sps.diags_array(1.0 / sd.num_cell_nodes())
-
-        return (eval @ num_nodes).T.tocsc()
+        match sd.dim:
+            case 1 | 2 | 3:
+                # The mean of the values at the nodes of each cell
+                eval = sps.csc_array(sd.cell_nodes())
+                num_nodes = sps.diags_array(1.0 / sd.num_cell_nodes())
+                return (eval @ num_nodes).T.tocsc()
+            case 0:
+                # A point grid has no nodes, so no degrees of freedom
+                return sps.csc_array((sd.num_cells, 0))
 
     def interpolate(
         self, sd: pg.Grid, func: Callable[[np.ndarray], np.ndarray]
@@ -302,9 +307,6 @@ class Lagrange2(Lagrange):
     poly_order = 2
     """Polynomial degree of the basis functions"""
 
-    dims = (0, 1, 2, 3)
-    """Dimensions of the grids on which the discretization is defined"""
-
     def ndof_per_entity(self, dim: int) -> np.ndarray:
         """
         Returns the number of degrees of freedom per geometric entity, ordered by
@@ -338,9 +340,6 @@ class Lagrange2(Lagrange):
             sps.csc_array: The differential matrix.
         """
         match sd.dim:
-            case 0:
-                # In a point, the differential is the trivial map
-                return sps.csc_array((0, 0))
             case 1:
                 # The degrees of freedom of the range space are nodal evaluations
                 scaling = 1 / sd.cell_volumes
@@ -431,9 +430,6 @@ class Lagrange2(Lagrange):
             midpoints.
         """
         match sd.dim:
-            case 0:
-                # In a point, there are no edges, so we only evaluate at the node
-                edge_coords = np.empty((pg.AMBIENT_DIM, 0))
             case 1:
                 # In 1D, the edge coordinate is the cell center
                 edge_coords = sd.cell_centers

@@ -17,12 +17,6 @@ def test_ndof(discr, unit_sd):
     assert discr.ndof(unit_sd) == unit_sd.dim * unit_sd.num_nodes
 
 
-def test_eval_at_cell_centers_0d(discr, ref_sd_0d):
-    proj = discr.eval_at_cell_centers(ref_sd_0d)
-    known = np.empty((pg.AMBIENT_DIM, 0))
-    assert matrix_equals(proj.todense(), known)
-
-
 def test_div_matrix(discr, ref_sd):
     D = discr.assemble_div_matrix(ref_sd)
 

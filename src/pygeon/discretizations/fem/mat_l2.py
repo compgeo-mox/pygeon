@@ -502,9 +502,6 @@ class MatPwConstants(MatPwPolynomials):
     poly_order = 0
     """Polynomial degree of the basis functions"""
 
-    dims = (1, 2, 3)
-    """Dimensions of the grids on which the discretization is defined"""
-
     def __init__(self, keyword: str = pg.UNITARY_DATA) -> None:
         """
         Initialize the matrix discretization class.
@@ -546,9 +543,6 @@ class MatPwLinears(MatPwPolynomials):
 
     poly_order = 1
     """Polynomial degree of the basis functions"""
-
-    dims = (1, 2, 3)
-    """Dimensions of the grids on which the discretization is defined"""
 
     def __init__(self, keyword: str = pg.UNITARY_DATA) -> None:
         """
@@ -617,9 +611,6 @@ class MatPwQuadratics(MatPwPolynomials):
 
     poly_order = 2
     """Polynomial degree of the basis functions"""
-
-    dims = (1, 2, 3)
-    """Dimensions of the grids on which the discretization is defined"""
 
     def __init__(self, keyword: str = pg.UNITARY_DATA) -> None:
         """

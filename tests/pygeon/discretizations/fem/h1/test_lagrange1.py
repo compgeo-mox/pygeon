@@ -184,7 +184,18 @@ def test_assemble_adv_matrix_default(discr: pg.Lagrange1, ref_sd: pg.Grid):
     assert np.allclose(M.todense(), 0)
 
 
+def test_eval_at_cell_centers_on_point_grid(discr, ref_sd_0d):
+    # The cell of the point grid has no nodes: errstate turns a division by their
+    # number into an error
+    with np.errstate(divide="raise"):
+        P = discr.eval_at_cell_centers(ref_sd_0d)
+    assert P.shape == (1, 0), f"Shape {P.shape} instead of (1, 0)"
+
+
 def test_range_discr(discr: pg.Lagrange1):
+    with pytest.raises(NotImplementedError):
+        discr.get_range_discr_class(0)
+
     assert discr.get_range_discr_class(1) is pg.PwConstants
     assert discr.get_range_discr_class(2) is pg.RT0
     assert discr.get_range_discr_class(3) is pg.NedelecR0

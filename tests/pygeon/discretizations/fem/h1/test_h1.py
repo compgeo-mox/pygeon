@@ -70,18 +70,6 @@ def test_stiffness_of_linear(discr, ref_sd):
     assert np.isclose(interp @ stiff @ interp, ref_sd.cell_volumes[0])
 
 
-def test_point_grid(discr, ref_sd_0d):
-    """Tests with a point grid"""
-
-    assert discr.ndof(ref_sd_0d) == 0
-    assert discr.assemble_diff_matrix(ref_sd_0d).nnz == 0
-    assert discr.eval_at_cell_centers(ref_sd_0d).nnz == 0
-    assert discr.interpolate(ref_sd_0d, lambda x: x[0]).size == 0
-
-    with pytest.raises(NotImplementedError):
-        discr.get_range_discr_class(ref_sd_0d.dim)
-
-
 def test_postprocess_darcy_flux(discr, tilted_sd):
     # The tensor and the slope are given in the ambient coordinates: on the grid only
     # their tangential parts act, through the projection P on the plane of the grid

@@ -14,9 +14,6 @@ class VLagrange1(pg.VDiscretization, pg.Lagrange1):
     planar faces, following the Hitchhiker's guide to the virtual element method.
     """
 
-    dims = (1, 2, 3)
-    """Dimensions of the grids on which the discretization is defined"""
-
     def proj_to_PwPolynomials(self, sd: pg.Grid) -> sps.csc_array:
         r"""
         Computes the projection onto the monomials. Returns the coefficients
@@ -261,13 +258,18 @@ class VLagrange1(pg.VDiscretization, pg.Lagrange1):
         Returns:
             sps.csc_array: The sparse mass matrix obtained from the discretization.
         """
+        match sd.dim:
+            case 1 | 2 | 3:
+                weight = pg.get_cell_data(sd, data, self.keyword, pg.WEIGHT)
 
-        weight = pg.get_cell_data(sd, data, self.keyword, pg.WEIGHT)
-
-        M = super().assemble_mass_matrix(sd, data)
-        M += self.assemble_stabilization(sd, cell_weights=weight * sd.cell_volumes)
-
-        return M
+                M = super().assemble_mass_matrix(sd, data)
+                M += self.assemble_stabilization(
+                    sd, cell_weights=weight * sd.cell_volumes
+                )
+                return M
+            case 0:
+                # A point grid has no nodes, so no degrees of freedom
+                return sps.csc_array((0, 0))
 
     def assemble_lumped_matrix(
         self, sd: pg.Grid, data: dict | None = None

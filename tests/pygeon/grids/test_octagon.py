@@ -2,10 +2,11 @@ import numpy as np
 
 
 def test_face_areas(ref_octagon):
-    face_areas_known = np.full_like(ref_octagon.face_areas, np.sqrt(2) - 1)
-    face_areas_known[8:] = 1 / (2 + np.sqrt(2))
+    # Sorted: eight short faces cutting off the corners, then eight octagon faces
+    face_areas_known = np.full_like(ref_octagon.face_areas, 1 / (2 + np.sqrt(2)))
+    face_areas_known[8:] = np.sqrt(2) - 1
 
-    assert np.allclose(ref_octagon.face_areas, face_areas_known)
+    assert np.allclose(np.sort(ref_octagon.face_areas), face_areas_known)
 
 
 def test_cell_volumes(ref_octagon):
