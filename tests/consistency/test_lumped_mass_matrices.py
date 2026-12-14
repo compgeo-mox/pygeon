@@ -6,15 +6,14 @@ import pytest
 import pygeon as pg
 
 
-def test_lumped_consistency(discr, unit_sd):
+def test_lumped_consistency(discr, unit_sd, no_lumped):
     # The lumped and the full mass matrix give the same integrals of the constants
+    if isinstance(discr, no_lumped):
+        pytest.skip(f"{type(discr).__name__} has no lumped matrix")
     if isinstance(discr, (pg.RT0, pg.VecRT0, pg.VecVRT0, pg.NedelecR0)):
         pytest.skip("The lumped matrix of the lowest order is not consistent")
 
-    try:
-        lumped = discr.assemble_lumped_matrix(unit_sd)
-    except NotImplementedError:
-        pytest.skip(f"No lumped mass matrix of {type(discr).__name__}")
+    lumped = discr.assemble_lumped_matrix(unit_sd)
     mass = discr.assemble_mass_matrix(unit_sd)
 
     value_shape = (pg.AMBIENT_DIM,) * discr.tensor_order
