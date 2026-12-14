@@ -170,6 +170,9 @@ def test_assemble_stiff_matrix(discr, ref_sd):
 
 
 def test_range_discr(discr):
+    with pytest.raises(NotImplementedError):
+        discr.get_range_discr_class(0)
+
     assert discr.get_range_discr_class(1) is pg.PwLinears
     assert discr.get_range_discr_class(2) is pg.BDM1
     assert discr.get_range_discr_class(3) is pg.NedelecF1

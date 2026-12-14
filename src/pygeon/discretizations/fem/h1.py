@@ -302,9 +302,6 @@ class Lagrange2(Lagrange):
     poly_order = 2
     """Polynomial degree of the basis functions"""
 
-    defined_on_dim = np.array([True, True, True, True])
-    """Defined also on the point grid"""
-
     def ndof_per_entity(self, dim: int) -> np.ndarray:
         """
         Returns the number of degrees of freedom per geometric entity, ordered by
@@ -338,9 +335,6 @@ class Lagrange2(Lagrange):
             sps.csc_array: The differential matrix.
         """
         match sd.dim:
-            case 0:
-                # In a point, the differential is the trivial map
-                return sps.csc_array((0, 0))
             case 1:
                 # The degrees of freedom of the range space are nodal evaluations
                 scaling = 1 / sd.cell_volumes
@@ -431,9 +425,6 @@ class Lagrange2(Lagrange):
             midpoints.
         """
         match sd.dim:
-            case 0:
-                # In a point, there are no edges, so we only evaluate at the node
-                edge_coords = np.empty((pg.AMBIENT_DIM, 0))
             case 1:
                 # In 1D, the edge coordinate is the cell center
                 edge_coords = sd.cell_centers

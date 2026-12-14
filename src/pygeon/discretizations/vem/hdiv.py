@@ -21,9 +21,6 @@ class VRT0(pg.VDiscretization, pg.RT0):
     tensor_order = pg.VECTOR
     """Vector-valued discretization"""
 
-    defined_on_dim = np.array([False, True, True, True])
-    """Not defined on the point grid, where the mass matrix fails, see #386"""
-
     def proj_to_PwPolynomials(self, sd: pg.Grid) -> sps.csc_array:
         r"""
         Constructs the projection matrix from :class:`pg.VRT0` to the
