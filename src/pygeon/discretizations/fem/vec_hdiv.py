@@ -15,9 +15,6 @@ class VecBDM1(pg.MatDiscretization):
     poly_order = 1
     """Polynomial degree of the basis functions"""
 
-    dims = (1, 2, 3)
-    """Dimensions of the grids on which the discretization is defined"""
-
     def __init__(self, keyword: str = pg.UNITARY_DATA) -> None:
         r"""
         Initialize the vector BDM1 discretization class.
@@ -110,9 +107,6 @@ class VecRT0(pg.MatDiscretization):
     poly_order = 1
     """Polynomial degree of the basis functions"""
 
-    dims = (1, 2, 3)
-    """Dimensions of the grids on which the discretization is defined"""
-
     def __init__(self, keyword: str = pg.UNITARY_DATA) -> None:
         r"""
         Initialize the vector RT0 discretization class.
@@ -178,9 +172,6 @@ class VecRT1(pg.MatDiscretization):
 
     poly_order = 2
     """Polynomial degree of the basis functions"""
-
-    dims = (1, 2, 3)
-    """Dimensions of the grids on which the discretization is defined"""
 
     def __init__(self, keyword: str = pg.UNITARY_DATA) -> None:
         """

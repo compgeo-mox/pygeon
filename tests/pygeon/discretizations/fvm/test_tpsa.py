@@ -84,7 +84,7 @@ def test_external_cell_center(ref_sd_3d, discr):
 
 def test_methods_on_dims(discr, unit_sd):
     """Check the system matrix on the grids of the dimensions of TPSA."""
-    if unit_sd.dim not in discr.dims:
+    if not discr.defined_on_dim[unit_sd.dim]:
         pytest.skip(f"TPSA is not defined in {unit_sd.dim}D")
     ndof = discr.ndof(unit_sd)
     system = discr.assemble_system_matrix(unit_sd, None)

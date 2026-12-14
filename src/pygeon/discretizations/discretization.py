@@ -23,11 +23,11 @@ class Discretization(abc.ABC):
     tensor_order: int
     """Tensor order of the basis functions"""
 
-    dims: tuple[int, ...]
+    defined_on_dim: np.ndarray = np.array([False, True, True, True])
     """
-    Dimensions of the grids on which the discretization is defined, for its dofs, mass
-    and differential matrices, interpolation and evaluation at the cell centers. Some
-    methods may support fewer dimensions.
+    Whether the discretization is defined on the grids of dimension 0, 1, 2 and 3, for
+    its dofs, mass and differential matrices, interpolation and evaluation at the cell
+    centers. Some methods may support fewer dimensions.
     """
 
     def __init__(self, keyword: str = pg.UNITARY_DATA) -> None:

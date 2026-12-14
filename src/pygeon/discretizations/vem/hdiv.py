@@ -21,8 +21,8 @@ class VRT0(pg.VDiscretization, pg.RT0):
     tensor_order = pg.VECTOR
     """Vector-valued discretization"""
 
-    dims = (1, 2, 3)
-    """Dimensions of the grids on which the discretization is defined"""
+    defined_on_dim = np.array([False, True, True, True])
+    """Not defined on the point grid, where the mass matrix fails, see #386"""
 
     def proj_to_PwPolynomials(self, sd: pg.Grid) -> sps.csc_array:
         r"""
@@ -214,8 +214,8 @@ class VBDM1(pg.BDM1):
     tensor_order = pg.VECTOR
     """Vector-valued discretization"""
 
-    dims = (2,)
-    """Dimensions of the grids on which the discretization is defined"""
+    defined_on_dim = np.array([False, False, True, False])
+    """Defined only on 2D grids"""
 
     def assemble_mass_matrix(
         self, sd: pg.Grid, _data: dict | None = None

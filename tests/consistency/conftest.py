@@ -30,9 +30,10 @@ def discr_class(request: pytest.FixtureRequest) -> type[pg.Discretization]:
 @pytest.fixture
 def discr(discr_class: type[pg.Discretization], unit_sd: pg.Grid) -> pg.Discretization:
     """
-    Each discretization of PyGeoN, on the unit grids of the dimensions in its dims.
+    Each discretization of PyGeoN, on the unit grids of the dimensions on which it is
+    defined.
     """
-    if unit_sd.dim not in discr_class.dims:
+    if not discr_class.defined_on_dim[unit_sd.dim]:
         pytest.skip(f"{discr_class.__name__} is not defined in {unit_sd.dim}D")
     return discr_class("test")
 

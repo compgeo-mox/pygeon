@@ -14,8 +14,8 @@ class VLagrange1(pg.VDiscretization, pg.Lagrange1):
     planar faces, following the Hitchhiker's guide to the virtual element method.
     """
 
-    dims = (1, 2, 3)
-    """Dimensions of the grids on which the discretization is defined"""
+    defined_on_dim = np.array([False, True, True, True])
+    """Not defined on the point grid, where the mass matrix fails, see #386"""
 
     def proj_to_PwPolynomials(self, sd: pg.Grid) -> sps.csc_array:
         r"""

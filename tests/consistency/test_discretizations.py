@@ -185,6 +185,6 @@ def test_methods_on_dims(discr, unit_sd):
 
 
 def test_methods_on_point_grid(discr_class, ref_sd_0d):
-    if 0 not in discr_class.dims:
+    if not discr_class.defined_on_dim[0]:
         pytest.skip(f"{discr_class.__name__} is not defined in 0D")
     check_methods_on_grid(discr_class("test"), ref_sd_0d)
