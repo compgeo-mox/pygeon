@@ -215,14 +215,15 @@ class Lagrange1(Lagrange):
         Returns:
             sps.csc_array: The evaluation matrix.
         """
-        # On the point grid there are no nodes, so no degrees of freedom
-        if self.ndof(sd) == 0:
-            return sps.csc_array((sd.num_cells, 0))
-
-        eval = sps.csc_array(sd.cell_nodes())
-        num_nodes = sps.diags_array(1.0 / sd.num_cell_nodes())
-
-        return (eval @ num_nodes).T.tocsc()
+        match sd.dim:
+            case 1 | 2 | 3:
+                # The mean of the values at the nodes of each cell
+                eval = sps.csc_array(sd.cell_nodes())
+                num_nodes = sps.diags_array(1.0 / sd.num_cell_nodes())
+                return (eval @ num_nodes).T.tocsc()
+            case 0:
+                # A point grid has no nodes, so no degrees of freedom
+                return sps.csc_array((sd.num_cells, 0))
 
     def interpolate(
         self, sd: pg.Grid, func: Callable[[np.ndarray], np.ndarray]

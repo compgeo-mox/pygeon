@@ -258,16 +258,18 @@ class VLagrange1(pg.VDiscretization, pg.Lagrange1):
         Returns:
             sps.csc_array: The sparse mass matrix obtained from the discretization.
         """
-        # On the point grid there are no degrees of freedom, and no stabilization
-        if self.ndof(sd) == 0:
-            return sps.csc_array((0, 0))
+        match sd.dim:
+            case 1 | 2 | 3:
+                weight = pg.get_cell_data(sd, data, self.keyword, pg.WEIGHT)
 
-        weight = pg.get_cell_data(sd, data, self.keyword, pg.WEIGHT)
-
-        M = super().assemble_mass_matrix(sd, data)
-        M += self.assemble_stabilization(sd, cell_weights=weight * sd.cell_volumes)
-
-        return M
+                M = super().assemble_mass_matrix(sd, data)
+                M += self.assemble_stabilization(
+                    sd, cell_weights=weight * sd.cell_volumes
+                )
+                return M
+            case 0:
+                # A point grid has no nodes, so no degrees of freedom
+                return sps.csc_array((0, 0))
 
     def assemble_lumped_matrix(
         self, sd: pg.Grid, data: dict | None = None
