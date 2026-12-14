@@ -41,7 +41,8 @@ Run them locally before pushing: do not use the CI as the test runner. Line leng
   define several discretizations. See `CONTRIBUTING.md`; `tests/test_structure.py`
   checks it and lists the current exceptions.
 - Tests of a property shared by all the discretizations go in `tests/consistency`, with
-  one file per property.
+  one file per property. They run on all the discretizations, with an explicit skip
+  for the ones where the property does not hold.
 - Patch tests go in `tests/patch_tests`: they solve a PDE and check that the exact
   solution is recovered if it is in the discrete space.
 - A test compares the result with an exact value or with an independently computed

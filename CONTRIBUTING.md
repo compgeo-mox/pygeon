@@ -15,7 +15,8 @@ has its own tests, which test the features of that file and only those.
 
 The tests that combine several source files are outside `tests/pygeon`: in
 `tests/consistency`, which check the properties shared by all the discretizations, with
-one file per property, in `tests/patch_tests`, which solve a PDE and check that the
+one file per property and an explicit skip for the discretizations where a property
+does not hold, in `tests/patch_tests`, which solve a PDE and check that the
 exact solution is recovered if it is in the discrete space, and in `tests/tutorials`.
 
 The structure is checked by `tests/test_structure.py`, which lists the current
