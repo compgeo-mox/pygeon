@@ -215,6 +215,10 @@ class Lagrange1(Lagrange):
         Returns:
             sps.csc_array: The evaluation matrix.
         """
+        # On the point grid there are no nodes, so no degrees of freedom
+        if self.ndof(sd) == 0:
+            return sps.csc_array((sd.num_cells, 0))
+
         eval = sps.csc_array(sd.cell_nodes())
         num_nodes = sps.diags_array(1.0 / sd.num_cell_nodes())
 
