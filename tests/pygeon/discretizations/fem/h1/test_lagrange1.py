@@ -185,7 +185,8 @@ def test_assemble_adv_matrix_default(discr: pg.Lagrange1, ref_sd: pg.Grid):
 
 
 def test_eval_at_cell_centers_on_point_grid(discr, ref_sd_0d):
-    # The cell of the point grid has no nodes, by which the evaluation must not divide
+    # The cell of the point grid has no nodes: errstate turns a division by their
+    # number into an error
     with np.errstate(divide="raise"):
         P = discr.eval_at_cell_centers(ref_sd_0d)
     assert P.shape == (1, 0), f"Shape {P.shape} instead of (1, 0)"
