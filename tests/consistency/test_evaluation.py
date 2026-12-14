@@ -7,6 +7,12 @@ import pygeon as pg
 
 
 def test_eval_at_cc(discr, unit_sd):
+    # The evaluation implemented by the class agrees with the one of the base class,
+    # which projects to the piecewise polynomials and evaluates them there
+    if type(discr).eval_at_cell_centers is pg.Discretization.eval_at_cell_centers:
+        pytest.skip(f"{type(discr).__name__} uses the evaluation of the base class")
+    if discr.get_PwPolynomials(discr.poly_order, discr.tensor_order) is type(discr):
+        pytest.skip(f"{type(discr).__name__} is its own piecewise polynomial space")
     if isinstance(discr, pg.VBDM1):
         pytest.skip("No evaluation at the cell centers")
 
