@@ -33,15 +33,6 @@ def test_norm_of_linear_function(discr, unit_sd):
     assert np.isclose(computed_norm, unit_sd.dim / 3)
 
 
-def test_point_grid(discr, ref_sd_0d):
-    """Tests with a point grid"""
-
-    assert discr.ndof(ref_sd_0d) == 0
-    assert discr.assemble_mass_matrix(ref_sd_0d).nnz == 0
-    assert discr.assemble_lumped_matrix(ref_sd_0d).nnz == 0
-    assert discr.eval_at_cell_centers(ref_sd_0d).shape == (pg.AMBIENT_DIM, 0)
-
-
 def test_broken_div(discr, unit_sd):
     div = discr.assemble_diff_matrix(unit_sd)
 

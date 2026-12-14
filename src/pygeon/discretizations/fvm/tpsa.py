@@ -31,8 +31,8 @@ class TPSA(pg.FiniteVolumeDiscretization):
     https://doi.org/10.1016/j.camwa.2025.07.035
     """
 
-    dims = (2, 3)
-    """Dimensions of the grids on which the discretization is defined"""
+    defined_on_dim = np.array([False, False, True, True])
+    """Defined on 2D and 3D grids"""
 
     def __init__(self, keyword: str = pg.UNITARY_DATA) -> None:
         """

@@ -24,10 +24,10 @@ def check_methods_on_grid(discr: pg.TPFA, sd: pg.Grid) -> None:
 
 
 def test_methods_on_dims(discr, unit_sd):
-    assert unit_sd.dim in discr.dims, f"{unit_sd.dim} not in {discr.dims}"
+    assert discr.defined_on_dim[unit_sd.dim], f"TPFA not defined in {unit_sd.dim}D"
     check_methods_on_grid(discr, unit_sd)
 
 
 def test_methods_on_point_grid(discr, ref_sd_0d):
-    assert 0 in discr.dims, f"0 not in {discr.dims}"
+    assert discr.defined_on_dim[0], "TPFA not defined in 0D"
     check_methods_on_grid(discr, ref_sd_0d)

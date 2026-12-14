@@ -281,8 +281,8 @@ class PwConstants(PwPolynomials):
     poly_order = 0
     """Polynomial degree of the basis functions"""
 
-    dims = (0, 1, 2, 3)
-    """Dimensions of the grids on which the discretization is defined"""
+    defined_on_dim = np.array([True, True, True, True])
+    """Defined also on the point grid"""
 
     def assemble_local_mass(self, _dim: int) -> np.ndarray:
         r"""
@@ -421,9 +421,6 @@ class PwLinears(PwPolynomials):
 
     poly_order = 1
     """Polynomial degree of the basis functions"""
-
-    dims = (1, 2, 3)
-    """Dimensions of the grids on which the discretization is defined"""
 
     def assemble_local_mass(self, dim: int) -> np.ndarray:
         r"""
@@ -620,9 +617,6 @@ class PwQuadratics(PwPolynomials):
 
     poly_order = 2
     """Polynomial degree of the basis functions"""
-
-    dims = (1, 2, 3)
-    """Dimensions of the grids on which the discretization is defined"""
 
     def num_edges_per_cell(self, dim: int) -> int:
         """

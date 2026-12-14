@@ -15,9 +15,6 @@ class MatLagrange1(pg.MatDiscretization):
     poly_order = 1
     """Polynomial degree of the basis functions"""
 
-    dims = (1, 2, 3)
-    """Dimensions of the grids on which the discretization is defined"""
-
     def __init__(self, keyword: str = pg.UNITARY_DATA) -> None:
         """
         Initialize the matrix-valued Lagrange1 discretization class.

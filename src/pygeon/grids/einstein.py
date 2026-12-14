@@ -5,12 +5,11 @@ from typing import Dict, List, Tuple
 
 import numpy as np
 import porepy as pp
-import scipy.sparse as sps
 
 import pygeon as pg
 
 
-class EinSteinGrid(pg.Grid):
+class EinSteinGrid(pg.PolygonGrid):
     """Build the EinStein grid from an svg file that has been generated from
     https://cs.uwaterloo.ca/~csk/hat/app.html
     """
@@ -31,11 +30,11 @@ class EinSteinGrid(pg.Grid):
         self.poly_list: List[np.ndarray] = []
         self.poly_adder(*self.root)
 
-        # build the connectivity of the grid
-        coords, cell_faces, face_nodes = self.build_connectivity()
+        # build the polygons of the grid
+        coords, cell_nodes = self.build_polygons()
 
         # build the grid
-        super().__init__(2, coords, face_nodes, cell_faces, "EinSteinGrid")
+        super().__init__(coords, [cell_nodes], "EinSteinGrid")
 
     def add_hanging_node(self) -> None:
         """
@@ -45,62 +44,35 @@ class EinSteinGrid(pg.Grid):
         for key, p in self.poly.items():
             self.poly[key] = np.insert(p, 3, 0.5 * (p[:, 2] + p[:, 3]), axis=1)
 
-    def build_connectivity(self) -> Tuple[np.ndarray, sps.csc_array, sps.csc_array]:
+    def build_polygons(self) -> Tuple[np.ndarray, np.ndarray]:
         """
-        Build the connectivity of the grid.
+        Build the nodes and the polygons of the grid.
 
         Returns:
-            tuple[np.ndarray, sps.csc_array, sps.csc_array]: A tuple containing the
-            following:
+            tuple[np.ndarray, np.ndarray]: A tuple containing the following:
 
             - coords (np.ndarray): The rescaled points of the polygons in the unit
               square.
-            - cell_faces (sps.csc_array): The sparse matrix representing the
-              cell-face relations.
-            - face_nodes (sps.csc_array): The sparse matrix representing the
-              face-nodes relations.
+            - cell_nodes (np.ndarray): The nodes of each polygon in counterclockwise
+              order, of shape (num_nodes_per_cell, num_cells).
         """
         # rescale the points of the polygons to be in the unit square
         all_pts = self.rescale()
 
-        n = 14
         # uniquify the points coordinate
         coords, _, cell_nodes = pp.array_operations.uniquify_point_set(
             all_pts, tol=1e-8
         )
-        # cell node map after uniquify
-        cell_nodes = cell_nodes.reshape((-1, n))
+        # cell node map after uniquify, one row per cell
+        cell_nodes = cell_nodes.reshape((len(self.poly_list), -1))
 
-        # build the face-nodes relations and fix the polygon orientation
-        face_nodes = np.zeros((2, cell_nodes.size), dtype=int)
+        # fix the polygon orientation to counterclockwise
         for cell, nodes in enumerate(cell_nodes):
-            pos = slice(n * cell, n * (cell + 1))
-            # check and fix the polygon orientation
             ccw = pp.geometry.geometry_property_checks.is_ccw_polygon(coords[:, nodes])
             if not ccw:
-                nodes = nodes[::-1]
+                cell_nodes[cell] = nodes[::-1]
 
-            # construct the face nodes relations for the current cell
-            face_nodes[0, pos] = nodes
-            face_nodes[1, pos] = np.roll(nodes, -1)
-
-        # cell-face orientation for the normal
-        cf_data = 2 * (face_nodes[1] > face_nodes[0]) - 1
-        cf_indptr = np.arange(0, cf_data.size + 1, n)
-
-        face_nodes = np.sort(face_nodes, axis=0)
-        face_nodes, cf_indices = np.unique(face_nodes, axis=1, return_inverse=True)
-
-        # build the data structure for the face_nodes of
-        fn_indices = face_nodes.ravel(order="F")
-        fn_indptr = np.arange(0, fn_indices.size + 1, 2)
-        fn_data = np.ones_like(fn_indices)
-
-        # build the sparse matrices
-        cell_faces_sparse = sps.csc_array((cf_data, cf_indices, cf_indptr))
-        face_nodes_sparse = sps.csc_array((fn_data, fn_indices, fn_indptr))
-
-        return coords, cell_faces_sparse, face_nodes_sparse
+        return coords, cell_nodes.T
 
     def rescale(self) -> np.ndarray:
         """
