@@ -64,7 +64,7 @@ class VLagrange1(pg.VDiscretization, pg.Lagrange1):
 
         # Evaluate the average value of the monomials
         # {1, (x - c)/d, (y - c)/d, (z - c)/d}.
-        vals = pg.PwMLinears().eval_monomials(sd, avg_coords, np.arange(sd.num_cells))
+        vals = pg.PwMLinears().eval_at_coords(sd, avg_coords, np.arange(sd.num_cells))
 
         # Compute the averaging operator and pad it with zeros so it can be added to
         # G_tilde
@@ -168,7 +168,7 @@ class VLagrange1(pg.VDiscretization, pg.Lagrange1):
         nodes, cells, _ = sps.find(cell_nodes)
 
         # Evaluate the monomials
-        vals = pg.PwMLinears().eval_monomials(sd, sd.nodes[:, nodes], cells)
+        vals = pg.PwMLinears().eval_at_coords(sd, sd.nodes[:, nodes], cells)
 
         # Assemble
         D = sps.hstack(
