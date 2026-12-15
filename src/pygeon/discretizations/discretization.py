@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import abc
 from math import comb
-from typing import Callable, Type, cast
+from typing import Callable, Tuple, Type, cast
 
 import numpy as np
 import scipy.sparse as sps
@@ -588,3 +588,84 @@ class VDiscretization(Discretization):
             f"The projection to a higher order is not implemented for "
             f"{type(self).__name__}"
         )
+
+    def assemble_dofs_of_monomials(self, sd: pg.Grid) -> sps.csc_array:
+        """
+        Returns the matrix :math:`D` whose rows are the local degrees of freedom of
+        :meth:`pg.VDiscretization.assemble_local_dofs` applied to the local monomial
+        basis functions.
+
+        Args:
+            sd (pg.Grid): The grid.
+
+        Raises:
+            NotImplementedError: Unless the virtual space overrides this method.
+        """
+        raise NotImplementedError(
+            f"The dofs of the monomials are not implemented for {type(self).__name__}"
+        )
+
+    def assemble_local_dofs(self, sd: pg.Grid) -> Tuple[sps.csc_array, np.ndarray]:
+        """
+        Returns the map from the degrees of freedom to the local ones of each cell, in
+        which the degrees of freedom shared by several cells are repeated.
+
+        Args:
+            sd (pg.Grid): The grid.
+
+        Raises:
+            NotImplementedError: Unless the virtual space overrides this method.
+        """
+        raise NotImplementedError(
+            f"The local dofs are not implemented for {type(self).__name__}"
+        )
+
+    def assemble_stabilization(
+        self, sd: pg.Grid, cell_weights: np.ndarray
+    ) -> sps.csc_array:
+        """
+        Returns the stabilization term :math:`S` that measures the discrepancy between
+        the basis function and its projection onto the monomials. This is computed by
+        evaluating the local degrees of freedom for the monomial projections.
+
+        Args:
+            sd (pg.Grid): The grid.
+            cell_weights (np.ndarray): The scaling of the stabilization on each cell.
+
+        Returns:
+            sps.csc_array: The stabilization matrix S.
+        """
+        D = self.assemble_dofs_of_monomials(sd)
+        proj = self.proj_to_PwPolynomials(sd)
+
+        Pi = D @ proj
+
+        # The identity maps the dofs to the local ones of each cell. These can be
+        # compared with the output from Pi.
+        Id, cells = self.assemble_local_dofs(sd)
+
+        S = (Id - Pi).T @ sps.diags_array(cell_weights[cells]) @ (Id - Pi)
+
+        return S.tocsc()
+
+    def compute_mean_weight(self, sd: pg.Grid, data: dict | None = None) -> np.ndarray:
+        """
+        Computes the mean eigenvalue of the second-order tensor on the tangent space of
+        the grid, times the weight. The stabilization is scaled with this value.
+
+        Args:
+            sd (pg.Grid): The grid.
+            data (dict | None): Dictionary with physical parameters for scaling.
+
+        Returns:
+            np.ndarray: The value for each cell.
+        """
+        tensor = pg.get_cell_data(
+            sd, data, self.keyword, pg.SECOND_ORDER_TENSOR, pg.MATRIX
+        )
+        weight = pg.get_cell_data(sd, data, self.keyword, pg.WEIGHT)
+
+        R = sd.rotation_matrix
+        trace = np.einsum("ij,jkc,ik->c", R, tensor.values, R)
+
+        return weight * trace / sd.dim

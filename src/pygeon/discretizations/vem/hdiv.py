@@ -101,36 +101,22 @@ class VRT0(pg.VDiscretization, pg.RT0):
 
         return D
 
-    def assemble_stabilization(
-        self, sd: pg.Grid, cell_weights: np.ndarray
-    ) -> sps.csc_array:
+    def assemble_local_dofs(self, sd: pg.Grid) -> Tuple[sps.csc_array, np.ndarray]:
         """
-        Returns the stabilization term :math:`S` that measures the discrepancy between
-        the basis function and its projection onto the monomials. This is computed by
-        evaluating the original degrees of freedom for the monomial projections.
+        Returns the map from the degrees of freedom to the local ones of each cell, i.e.
+        from the faces to the cell-face pairs.
 
         Args:
             sd (pg.Grid): The grid.
-            cell_weights (np.ndarray): The scaling of the stabilization on each cell.
 
         Returns:
-            sps.csc_array: The stabilization matrix S.
+            Tuple[sps.csc_array, np.ndarray]: The map, with a row for each cell-face
+            pair, and the cell of each pair.
         """
-
-        D = self.assemble_dofs_of_monomials(sd)
-        proj = self.proj_to_PwPolynomials(sd)
-
-        Pi = D @ proj
-
         faces, cells, _ = sps.find(sd.cell_faces)
-
-        # The identity tensor maps the value from the face to the relevant cell-face
-        # pairs. These can be compared with the output from Pi.
         Id = sps.csc_array((np.ones_like(faces), (np.arange(faces.size), faces)))
 
-        S = (Id - Pi).T @ sps.diags_array(cell_weights[cells]) @ (Id - Pi)
-
-        return S.tocsc()
+        return Id, cells
 
     def assemble_mass_matrix(
         self, sd: pg.Grid, data: dict | None = None
@@ -147,16 +133,8 @@ class VRT0(pg.VDiscretization, pg.RT0):
         Returns:
             sps.csc_array: The mass matrix.
         """
-        # The stabilization is scaled with the mean eigenvalue of the tensor on the
-        # tangent space of the grid, times the weight
-        inv_K = pg.get_cell_data(
-            sd, data, self.keyword, pg.SECOND_ORDER_TENSOR, pg.MATRIX
-        )
-        weight = pg.get_cell_data(sd, data, self.keyword, pg.WEIGHT)
-        R = sd.rotation_matrix
-        trace = np.einsum("ij,jkc,ik->c", R, inv_K.values, R) / sd.dim
-
-        cell_weights = weight * trace * sd.cell_diameters() ** (2 - sd.dim)
+        scaling = sd.cell_diameters() ** (2 - sd.dim)
+        cell_weights = self.compute_mean_weight(sd, data) * scaling
 
         M = super().assemble_mass_matrix(sd, data)
         M += self.assemble_stabilization(sd, cell_weights=cell_weights)
@@ -423,38 +401,37 @@ class VBDM1(pg.VDiscretization, pg.BDM1):
             shape=(sd.dim * num_pairs, self.ndof(sd)),
         )
 
-    def assemble_stabilization(
-        self, sd: pg.Grid, cell_weights: np.ndarray
-    ) -> sps.csc_array:
+    def assemble_dofs_of_monomials(self, sd: pg.Grid) -> sps.csc_array:
         """
-        Returns the stabilization term :math:`S` that measures the discrepancy between
-        the basis function and its projection onto the monomials. This is computed by
-        evaluating both at the nodes of each cell.
+        Returns the matrix :math:`D` whose rows are the local degrees of freedom applied
+        to the local monomial basis functions. The local degrees of freedom are the
+        components of the values at the nodes of each cell.
 
         Args:
             sd (pg.Grid): The grid.
-            cell_weights (np.ndarray): The scaling of the stabilization on each cell.
 
         Returns:
-            sps.csc_array: The stabilization matrix S.
+            sps.csc_array: The matrix D, with a row for each component and cell-node
+            pair and a column for each monomial.
         """
-        # The values at the nodes of the scalar monomials, for each component
+        # Each component is a scalar monomial
         D = pg.VLagrange1(self.keyword).assemble_dofs_of_monomials(sd)
-        D = sps.block_diag([D] * sd.dim).tocsc()
-        proj = self.proj_to_PwPolynomials(sd)
+        return sps.block_diag([D] * sd.dim).tocsc()
 
-        Pi = D @ proj
+    def assemble_local_dofs(self, sd: pg.Grid) -> Tuple[sps.csc_array, np.ndarray]:
+        """
+        Returns the map from the degrees of freedom to the local ones of each cell, i.e.
+        to the components of the values at its nodes.
 
-        # The values of the basis functions at the nodes of each cell. These can be
-        # compared with the output from Pi.
-        eval_nodes = self.eval_at_cell_nodes(sd)
+        Args:
+            sd (pg.Grid): The grid.
 
+        Returns:
+            Tuple[sps.csc_array, np.ndarray]: The map, with a row for each component and
+            cell-node pair, and the cell of each row.
+        """
         _, cells, _ = self.get_faces_of_cell_nodes(sd)
-        weights = sps.diags_array(np.tile(cell_weights[cells], sd.dim))
-
-        S = (eval_nodes - Pi).T @ weights @ (eval_nodes - Pi)
-
-        return S.tocsc()
+        return self.eval_at_cell_nodes(sd), np.tile(cells, sd.dim)
 
     def assemble_mass_matrix(
         self, sd: pg.Grid, data: dict | None = None
@@ -471,18 +448,9 @@ class VBDM1(pg.VDiscretization, pg.BDM1):
         Returns:
             sps.csc_array: The mass matrix.
         """
-        # The stabilization is scaled with the mean eigenvalue of the tensor on the
-        # tangent space of the grid, times the weight, and with the mean cell volume
-        # per node
-        inv_K = pg.get_cell_data(
-            sd, data, self.keyword, pg.SECOND_ORDER_TENSOR, pg.MATRIX
-        )
-        weight = pg.get_cell_data(sd, data, self.keyword, pg.WEIGHT)
-        R = sd.rotation_matrix
-        trace = np.einsum("ij,jkc,ik->c", R, inv_K.values, R) / sd.dim
-
-        num_cell_nodes = np.diff(sd.cell_nodes().indptr)
-        cell_weights = weight * trace * sd.cell_volumes / num_cell_nodes
+        # The stabilization is scaled with the mean cell volume per node
+        scaling = sd.cell_volumes / np.diff(sd.cell_nodes().indptr)
+        cell_weights = self.compute_mean_weight(sd, data) * scaling
 
         M = super().assemble_mass_matrix(sd, data)
         M += self.assemble_stabilization(sd, cell_weights=cell_weights)
