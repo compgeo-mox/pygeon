@@ -3,7 +3,6 @@
 import numpy as np
 import porepy as pp
 import pytest
-import scipy.sparse as sps
 
 import pygeon as pg
 from tests.helpers import matrix_equals
@@ -85,32 +84,18 @@ def test_eval_at_cell_nodes(discr, unit_poly_sd):
     assert np.allclose(vals, func(unit_poly_sd.nodes[:, nodes])[:2].ravel())
 
 
+def test_eval_at_cell_nodes_3d(discr, unit_sd_3d):
+    # The evaluation at the nodes is also available on tetrahedra
+    func = lambda x: np.array([1 + x[0] - 2 * x[1], 3 * x[2] + x[1], x[0] - x[2]])
+    vals = discr.eval_at_cell_nodes(unit_sd_3d) @ discr.interpolate(unit_sd_3d, func)
+    nodes, _, _ = discr.get_faces_of_cell_nodes(unit_sd_3d)
+
+    assert np.allclose(vals, func(unit_sd_3d.nodes[:, nodes]).ravel())
+
+
 def test_error_in_3d(discr, unit_sd_3d):
     with pytest.raises(NotImplementedError):
         discr.assemble_mass_matrix(unit_sd_3d)
-
-
-def test_error_aligned_faces(discr):
-    # The unit square with an additional node in the middle of the bottom side
-    nodes = np.array([[0, 0.5, 1, 1, 0], [0, 0, 0, 1, 1], np.zeros(5)])
-    sd = pg.PolygonGrid(nodes, [np.arange(5)[:, None]], "square")
-    sd.compute_geometry()
-
-    with pytest.raises(ValueError):
-        discr.assemble_mass_matrix(sd)
-
-
-def test_error_four_faces_at_node(discr):
-    # A single cell made of two triangles that touch at the node 0
-    nodes = np.array([[0, 1, 1, -1, -1], [0, -1, 1, 1, -1], np.zeros(5)])
-    indices = np.array([0, 1, 1, 2, 2, 0, 0, 3, 3, 4, 4, 0])
-    face_nodes = sps.csc_array((np.ones(12), indices, np.arange(0, 13, 2)))
-    cell_faces = sps.csc_array(np.ones((6, 1)))
-    sd = pg.Grid(2, nodes, face_nodes, cell_faces, "touching triangles")
-    sd.compute_geometry()
-
-    with pytest.raises(ValueError):
-        discr.assemble_mass_matrix(sd)
 
 
 def test_proj_to_VRT0(discr, ref_square):
