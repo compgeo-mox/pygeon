@@ -177,7 +177,9 @@ class VLagrange1(pg.VDiscretization, pg.Lagrange1):
 
         return D
 
-    def assemble_local_dofs(self, sd: pg.Grid) -> Tuple[sps.csc_array, np.ndarray]:
+    def assemble_global_to_local_dofs(
+        self, sd: pg.Grid
+    ) -> Tuple[sps.csc_array, np.ndarray]:
         """
         Returns the map from the degrees of freedom to the local ones of each cell, i.e.
         from the nodes to the cell-node pairs.

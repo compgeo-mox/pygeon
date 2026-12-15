@@ -157,7 +157,7 @@ def test_get_broken_grad_discr(discr_class, known):
         "assemble_lumped_matrix",
         "proj_to_higher_PwPolynomials",
         "assemble_dofs_of_monomials",
-        "assemble_local_dofs",
+        "assemble_global_to_local_dofs",
     ],
 )
 def test_virtual_methods_not_implemented(method, unit_poly_sd):
