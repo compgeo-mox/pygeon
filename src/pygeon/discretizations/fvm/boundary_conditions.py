@@ -50,6 +50,9 @@ class FiniteVolumeBC:
             dist (np.ndarray | float): The weighted distances on the exterior of the
                 domain, an array read at indices or a value for all of them. Zero for
                 Dirichlet, infinite for Neumann.
+
+        Raises:
+            ValueError: If the boundary values do not have the expected shape.
         """
         if input is None:
             input = np.zeros_like(self.weighted_dists)
@@ -59,10 +62,11 @@ class FiniteVolumeBC:
         if indices.ndim == 1 and self.dim_of_bc_vals > 1:
             indices = np.tile(indices, (self.dim_of_bc_vals, 1))
 
-        assert input.shape == self.weighted_dists.shape, (
-            f"Boundary values must be of shape {self.weighted_dists.shape}, "
-            f"not {input.shape}."
-        )
+        if input.shape != self.weighted_dists.shape:
+            raise ValueError(
+                f"Boundary values must be of shape {self.weighted_dists.shape}, "
+                f"not {input.shape}."
+            )
 
         internal_var[indices] = input[indices]
 

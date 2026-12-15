@@ -157,3 +157,11 @@ def test_virtual_methods_not_implemented(method, unit_poly_sd):
     discr = pg.PwMLinears()
     with pytest.raises(NotImplementedError, match="PwMLinears"):
         getattr(discr, method)(unit_poly_sd)
+
+
+def test_broken_directional_derivative_of_matrix_valued(unit_sd_2d):
+    vector_field = np.ones((pg.AMBIENT_DIM, unit_sd_2d.num_cells))
+    with pytest.raises(NotImplementedError):
+        pg.MatPwLinears().assemble_broken_directional_derivative(
+            unit_sd_2d, vector_field
+        )

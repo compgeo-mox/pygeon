@@ -256,8 +256,12 @@ class Grid(pp.Grid):
             Tuple[np.ndarray, np.ndarray]: The (cell, face, ridge) triplets, of shape
             (3, num_subsimplices), and the signed volumes of the subsimplices, of shape
             (num_subsimplices,).
+
+        Raises:
+            ValueError: If the grid is zero-dimensional.
         """
-        assert self.dim > 0, "The grid must be at least 1D."
+        if self.dim == 0:
+            raise ValueError("The grid must be at least 1D, not 0D.")
 
         # Get the face-cell connectivity.
         faces, cells, orient = sps.find(self.cell_faces)
