@@ -206,18 +206,9 @@ class VBDM1(pg.VDiscretization, pg.BDM1):
             (\Pi q, x^\perp)_K = (q, x^\perp)_K
 
         for all quadratic monomials :math:`m`, with :math:`x^\perp = (-x_2, x_1)` the
-        rotation around the cell center. The right-hand sides are computed from the
-        trace of :math:`q`, by the integration by parts with the divergence and the
-        rotation of :math:`q` replaced by their means on the cell:
-
-        .. math::
-
-            (q, \nabla m)_K &= (q \cdot n, m - \bar m)_{\partial K}, \\
-            (q, x^\perp)_K &= (q \cdot t, r - \bar r)_{\partial K},
-            \quad r = |x|^2 / 2,
-
-        with :math:`t` the counterclockwise tangent and the bar denoting the mean on the
-        cell. They are exact for the linear vector fields.
+        rotation around the cell center. The last product is also the one of a gradient,
+        since :math:`q \cdot x^\perp = (q_2, -q_1) \cdot \nabla |x|^2 / 2`. The
+        right-hand sides are given by :meth:`pg.VBDM1.assemble_gradient_moments`.
 
         Args:
             sd (pg.Grid): The grid.
@@ -231,96 +222,43 @@ class VBDM1(pg.VDiscretization, pg.BDM1):
         """
         match sd.dim:
             case 2:
-                nodes, cells, faces = self.get_faces_of_cell_nodes(sd)
+                # The rows are the test functions, i.e. the gradients of
+                # {x, y, x^2 / 2, xy, y^2 / 2} and the rotation (-y, x), in terms of the
+                # monomials (1, x, y) of the first component and then of the second one.
+                test_functions = np.array(
+                    [
+                        [1, 0, 0, 0, 0, 0],
+                        [0, 0, 0, 1, 0, 0],
+                        [0, 1, 0, 0, 0, 0],
+                        [0, 0, 1, 0, 1, 0],
+                        [0, 0, 0, 0, 0, 1],
+                        [0, 0, -1, 0, 1, 0],
+                    ]
+                )
             case _:
                 raise NotImplementedError(
                     f"VBDM1 is only implemented in 2D, not {sd.dim}D"
                 )
 
-        # Precomputations
-        num_pairs = nodes.size
-        diams = sd.cell_diameters()
-
-        # The test functions are the gradients of {x, y, x^2 / 2, xy, y^2 / 2} and the
-        # rotation (-y, x), in the coordinates centered in the cell and scaled with its
-        # diameter. Each row contains the coefficients with respect to the monomials of
-        # VecPwMLinears, i.e. (1, x, y) for the first component and then for the second
-        test_functions = np.array(
-            [
-                [1, 0, 0, 0, 0, 0],
-                [0, 0, 0, 1, 0, 0],
-                [0, 1, 0, 0, 0, 0],
-                [0, 0, 1, 0, 1, 0],
-                [0, 0, 0, 0, 0, 1],
-                [0, 0, -1, 0, 1, 0],
-            ]
-        )
-        coeffs = sps.kron(test_functions, sps.eye_array(sd.num_cells)).tocsc()
+        cell_identity = sps.eye_array(sd.num_cells)
+        coeffs = sps.kron(test_functions, cell_identity).tocsc()
 
         # The left-hand side is given by the products of the test functions
         mass = pg.VecPwMLinears(self.keyword).assemble_mass_matrix(sd)
         lhs = coeffs @ mass @ coeffs.T
 
-        # The means of the quadratics on the cells are in the mass matrix of PwMLinears
-        mass_p1 = pg.PwMLinears(self.keyword).assemble_mass_matrix(sd)
-        _, mean_xx, mean_yy = mass_p1.diagonal().reshape((3, -1)) / sd.cell_volumes
-        _, mean_xy = mass_p1.diagonal(sd.num_cells).reshape((2, -1)) / sd.cell_volumes
+        # The products with the gradients
+        moments = self.assemble_gradient_moments(sd)
+        q_at_nodes = self.eval_at_cell_nodes(sd)
+        rhs_gradients = moments @ q_at_nodes
 
-        # For the right-hand side, we need to compute (q \cdot n, m - \bar m) on the
-        # faces of the cell, so we evaluate m - \bar m at the nodes and at the face
-        # centers.
-        centers = sd.rotation_matrix @ sd.cell_centers
+        # The product with the rotation is the one of (q_2, -q_1) with the gradient of
+        # x^2 / 2 + y^2 / 2, so we sum the third and the fifth moments
+        pair_identity = sps.eye_array(q_at_nodes.shape[0] // 2)
+        rotated_q = sps.kron([[0, 1], [-1, 0]], pair_identity) @ q_at_nodes
+        rhs_rotation = sps.kron([[0, 0, 1, 0, 1]], cell_identity) @ moments @ rotated_q
 
-        def eval_potentials(coords: np.ndarray) -> np.ndarray:
-            """
-            Helper function to evaluate {x, y, x^2 / 2, xy, y^2 / 2} minus their means
-            at one point, or at one point for each face, of each cell-node pair.
-            """
-            x, y = np.tensordot(sd.rotation_matrix, coords, 1)
-            x = (x - centers[0, cells]) / diams[cells]
-            y = (y - centers[1, cells]) / diams[cells]
-            return np.array(
-                [
-                    x,
-                    y,
-                    (x**2 - mean_xx[cells]) / 2,
-                    x * y - mean_xy[cells],
-                    (y**2 - mean_yy[cells]) / 2,
-                ]
-            )
-
-        potentials_at_nodes = eval_potentials(sd.nodes[:, nodes])
-        potentials_at_fc = eval_potentials(sd.face_centers[:, faces])
-
-        # On a face, q \cdot n is linear. We integrate the part that is one at the node
-        # and zero at the other node of the face, for which Simpson's rule is exact.
-        # The arrays end with the axes (face of the pair, pair).
-        integrals = (potentials_at_nodes[:, None] + 2 * potentials_at_fc) / 6
-
-        # The outward normals and the counterclockwise tangents, scaled by the face
-        # areas, with the components in the first axis
-        orient = sd.cell_faces[faces, cells].toarray()
-        normals = (sd.rotation_matrix @ sd.face_normals)[:, faces] * orient
-        tangents = np.array([-normals[1], normals[0]])
-
-        # The products of the test functions with each component of q at the node. The
-        # potential of the rotation is (x^2 + y^2) / 2.
-        gradients = integrals[:, None] * normals
-        rotation = (integrals[2] + integrals[4]) * tangents
-        products = np.concatenate((gradients, rotation[None]))
-
-        # Sum over the faces of the pair, and undo the scaling of the derivatives
-        data_IJ = products.sum(axis=2) * diams[cells]
-        rows_I = cells + sd.num_cells * np.arange(6)[:, None, None]
-        cols_J = np.arange(num_pairs) + num_pairs * np.arange(sd.dim)[:, None]
-
-        rows_I = np.broadcast_to(rows_I, data_IJ.shape)
-        cols_J = np.broadcast_to(cols_J, data_IJ.shape)
-
-        products_at_nodes = sps.csc_array(
-            (data_IJ.ravel(), (rows_I.ravel(), cols_J.ravel()))
-        )
-        rhs = products_at_nodes @ self.eval_at_cell_nodes(sd)
+        rhs = sps.vstack((rhs_gradients, rhs_rotation)).tocsc()
 
         # Ready to solve.
         proj = pg.block_diag_solver(lhs, rhs)
@@ -328,6 +266,79 @@ class VBDM1(pg.VDiscretization, pg.BDM1):
         # The projection is now in terms of the test functions, and we put it into the
         # basis of the VecPwMLinears.
         return coeffs.T @ proj
+
+    def assemble_gradient_moments(self, sd: pg.Grid) -> sps.csc_array:
+        r"""
+        Assembles the products :math:`(q, \nabla m)_K` of a vector field, given by its
+        values at the nodes of the cell, with the gradients of the monomials
+        :math:`\{x, y, x^2 / 2, xy, y^2 / 2\}`, in the coordinates centered in the cell
+        and scaled with its diameter. On each face, :math:`q` is linear between the
+        values at the nodes. The products are computed with the integration by parts
+
+        .. math::
+
+            (q, \nabla m)_K = (q \cdot n, m - \bar m)_{\partial K},
+
+        with :math:`\bar m` the mean on the cell, in which the divergence of :math:`q`
+        is replaced by its mean. This is exact for the linear vector fields.
+
+        Args:
+            sd (pg.Grid): The two-dimensional grid.
+
+        Returns:
+            sps.csc_array: The matrix with a row for each monomial and cell, with the
+            cell index varying fastest, and a column for each component and cell-node
+            pair, as the rows of :meth:`pg.VBDM1.eval_at_cell_nodes`.
+        """
+        nodes, cells, faces = self.get_faces_of_cell_nodes(sd)
+
+        # The means on each cell of the products of the monomials {1, x, y}
+        p1 = pg.PwMLinears(self.keyword)
+        means = p1.compute_monomial_products(sd) / sd.cell_volumes
+
+        def eval_potentials(coords: np.ndarray) -> np.ndarray:
+            """
+            Helper function to evaluate each m minus its mean, at the given point of
+            each cell-node pair
+            """
+            _, x, y = p1.eval_monomials(sd, coords, cells)
+            return np.array(
+                [
+                    x,
+                    y,
+                    (x**2 - means[1, 1, cells]) / 2,
+                    x * y - means[1, 2, cells],
+                    (y**2 - means[2, 2, cells]) / 2,
+                ]
+            )
+
+        # The value at the node contributes to the integrals on the two faces of the
+        # cell that meet there
+        potentials_at_nodes = eval_potentials(sd.nodes[:, nodes])
+        data_IJ = np.zeros((5, sd.dim, nodes.size))
+
+        for face in faces:
+            # The trace is one at the node and zero at the other node of the face, so
+            # that Simpson's rule is exact
+            potentials_at_fc = eval_potentials(sd.face_centers[:, face])
+            integrals = (potentials_at_nodes + 2 * potentials_at_fc) / 6
+
+            # The outward normal, scaled by the face area
+            orient = sd.cell_faces[face, cells]
+            normals = sd.rotation_matrix @ sd.face_normals[:, face] * orient
+
+            data_IJ += integrals[:, None] * normals
+
+        # Undo the scaling of the gradients
+        data_IJ *= sd.cell_diameters()[cells]
+
+        rows_I = cells + sd.num_cells * np.arange(5)[:, None, None]
+        cols_J = np.arange(nodes.size) + nodes.size * np.arange(sd.dim)[:, None]
+
+        rows_I = np.broadcast_to(rows_I, data_IJ.shape)
+        cols_J = np.broadcast_to(cols_J, data_IJ.shape)
+
+        return sps.csc_array((data_IJ.ravel(), (rows_I.ravel(), cols_J.ravel())))
 
     def get_faces_of_cell_nodes(
         self, sd: pg.Grid

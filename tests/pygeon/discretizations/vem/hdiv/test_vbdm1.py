@@ -93,6 +93,27 @@ def test_eval_at_cell_nodes_3d(discr, unit_sd_3d):
     assert np.allclose(vals, func(unit_sd_3d.nodes[:, nodes]).ravel())
 
 
+def test_assemble_gradient_moments(discr, unit_poly_sd):
+    # For a constant vector field, only the products with the gradients of x and y are
+    # nonzero, since the linear monomials have zero mean
+    sd = unit_poly_sd
+    num_pairs = discr.get_faces_of_cell_nodes(sd)[0].size
+    q_at_nodes = np.repeat([2, -3], num_pairs)
+
+    moments = discr.assemble_gradient_moments(sd) @ q_at_nodes
+    known = np.kron([2, -3, 0, 0, 0], sd.cell_volumes)
+    assert np.allclose(moments, known), f"Moments {moments} != {known}"
+
+
+def test_proj_to_PwPolynomials(discr, unit_poly_sd):
+    # The projection preserves the linear vector fields, including the rotations
+    func = lambda x: np.array([1 + x[0] - 2 * x[1], 3 * x[0] + x[1], 0 * x[0]])
+    proj = discr.proj_to_PwPolynomials(unit_poly_sd)
+    vals = proj @ discr.interpolate(unit_poly_sd, func)
+    known = pg.VecPwMLinears("test").interpolate(unit_poly_sd, func)
+    assert np.allclose(vals, known), f"Projection {vals} != {known}"
+
+
 def test_error_in_3d(discr, unit_sd_3d):
     with pytest.raises(NotImplementedError):
         discr.assemble_mass_matrix(unit_sd_3d)
