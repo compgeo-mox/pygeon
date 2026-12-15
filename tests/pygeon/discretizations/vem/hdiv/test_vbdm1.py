@@ -3,6 +3,7 @@
 import numpy as np
 import porepy as pp
 import pytest
+import scipy.sparse as sps
 
 import pygeon as pg
 from tests.helpers import matrix_equals
@@ -23,14 +24,14 @@ def test_mass_matrix(discr, ref_square):
     M_known = (
         np.array(
             [
-                [28, -16, 0, 3, -16, 22, 3, 0],
-                [-16, 28, -3, 0, 22, -16, 0, -3],
-                [0, -3, 28, -16, -3, 0, -16, 22],
-                [3, 0, -16, 28, 0, 3, 22, -16],
-                [-16, 22, -3, 0, 28, -16, 0, -3],
-                [22, -16, 0, 3, -16, 28, 3, 0],
-                [3, 0, -16, 22, 0, 3, 28, -16],
-                [0, -3, 22, -16, -3, 0, -16, 28],
+                [13, -1, 0, 3, -1, 7, 3, 0],
+                [-1, 13, -3, 0, 7, -1, 0, -3],
+                [0, -3, 13, -1, -3, 0, -1, 7],
+                [3, 0, -1, 13, 0, 3, 7, -1],
+                [-1, 7, -3, 0, 13, -1, 0, -3],
+                [7, -1, 0, 3, -1, 13, 3, 0],
+                [3, 0, -1, 7, 0, 3, 13, -1],
+                [0, -3, 7, -1, -3, 0, -1, 13],
             ]
         )
         / 72
@@ -53,9 +54,63 @@ def test_mass_matrix_on_simplices(discr, unit_sd_2d):
     assert matrix_equals(M.todense(), M_known.todense())
 
 
+def test_mass_matrix_on_concave_cell(discr, concave_quad):
+    # The mass matrix is exact for the linear vector fields
+    func = lambda x: np.array([1 + x[0] - 2 * x[1], 3 * x[0] + x[1], 0 * x[0]])
+    q = discr.interpolate(concave_quad, func)
+    energy = q @ discr.assemble_mass_matrix(concave_quad) @ q
+
+    # The cell consists of two triangles of area 1 / 8, on which the quadrature rule at
+    # the midpoints of the edges is exact
+    midpoints = np.array(
+        [
+            [0.25, 0.5, 0.25, 0.75, 0.75, 0.5],
+            [0.25, 0.75, 0.5, 0.25, 0.5, 0.75],
+            [0, 0, 0, 0, 0, 0],
+        ]
+    )
+    energy_known = np.sum(func(midpoints) ** 2) / 24
+
+    assert np.isclose(energy, energy_known), f"{energy} instead of {energy_known}"
+
+
+def test_eval_at_cell_nodes(discr, unit_poly_sd):
+    # The values of a linear vector field, for each component and cell-node pair
+    func = lambda x: np.array([1 + x[0] - 2 * x[1], 3 * x[0] + x[1], 0 * x[0]])
+    vals = discr.eval_at_cell_nodes(unit_poly_sd) @ discr.interpolate(
+        unit_poly_sd, func
+    )
+    nodes, _, _ = discr.get_faces_of_cell_nodes(unit_poly_sd)
+
+    assert np.allclose(vals, func(unit_poly_sd.nodes[:, nodes])[:2].ravel())
+
+
 def test_error_in_3d(discr, unit_sd_3d):
-    with pytest.raises(NotImplementedError, match="only implemented in 2D, not 3D"):
+    with pytest.raises(NotImplementedError):
         discr.assemble_mass_matrix(unit_sd_3d)
+
+
+def test_error_aligned_faces(discr):
+    # The unit square with an additional node in the middle of the bottom side
+    nodes = np.array([[0, 0.5, 1, 1, 0], [0, 0, 0, 1, 1], np.zeros(5)])
+    sd = pg.PolygonGrid(nodes, [np.arange(5)[:, None]], "square")
+    sd.compute_geometry()
+
+    with pytest.raises(ValueError):
+        discr.assemble_mass_matrix(sd)
+
+
+def test_error_four_faces_at_node(discr):
+    # A single cell made of two triangles that touch at the node 0
+    nodes = np.array([[0, 1, 1, -1, -1], [0, -1, 1, 1, -1], np.zeros(5)])
+    indices = np.array([0, 1, 1, 2, 2, 0, 0, 3, 3, 4, 4, 0])
+    face_nodes = sps.csc_array((np.ones(12), indices, np.arange(0, 13, 2)))
+    cell_faces = sps.csc_array(np.ones((6, 1)))
+    sd = pg.Grid(2, nodes, face_nodes, cell_faces, "touching triangles")
+    sd.compute_geometry()
+
+    with pytest.raises(ValueError):
+        discr.assemble_mass_matrix(sd)
 
 
 def test_proj_to_VRT0(discr, ref_square):

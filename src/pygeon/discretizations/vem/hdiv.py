@@ -202,10 +202,13 @@ class VRT0(pg.VDiscretization, pg.RT0):
 class VBDM1(pg.VDiscretization, pg.BDM1):
     """
     Virtual element discretization of the H(div) space based on :class:`pg.BDM1`, from
-    which it takes the interpolation and the natural boundary condition.
+    which it takes the interpolation and the natural boundary condition, on polygonal
+    grids.
 
-    On each cell, the functions have a linear normal component on each face and a
-    constant divergence. On triangles, the mass matrix is the one of :class:`pg.BDM1`.
+    At each node of a cell, the degrees of freedom of the two faces that meet there give
+    the value of the vector field, and the trace on each face is linear between these
+    values. The projection on the linear vector fields is computed from the trace. On
+    triangles, the mass matrix is the one of :class:`pg.BDM1`.
     """
 
     poly_order = 1
@@ -217,34 +220,100 @@ class VBDM1(pg.VDiscretization, pg.BDM1):
     defined_on_dim = np.array([False, False, True, False])
     """Defined only on 2D grids"""
 
-    def get_cell_dofs(
+    def get_faces_of_cell_nodes(
         self, sd: pg.Grid
-    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
         """
-        Lists the degrees of freedom of each cell. A dof is associated with a face and
-        one of its nodes, and appears once for each cell next to the face.
+        Lists the cell-node pairs, in the order of
+        :meth:`pg.VLagrange1.assemble_dofs_of_monomials`, and the two faces of the cell
+        that meet at the node.
 
         Args:
             sd (pg.Grid): The grid.
 
         Returns:
-            Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]: The index of the dof
-            and the ones of its cell, face and node, for each cell-dof pair.
+            Tuple[np.ndarray, np.ndarray, np.ndarray]: The node and the cell of each
+            pair, and the faces, of shape (2, num_pairs).
 
         Raises:
             NotImplementedError: If the grid is not two-dimensional.
+            ValueError: If the faces of a cell that meet at one of its nodes are not
+                two.
         """
-        if sd.dim != 2:
-            raise NotImplementedError(f"VBDM1 is only implemented in 2D, not {sd.dim}D")
+        match sd.dim:
+            case 2:
+                nodes, cells, _ = sps.find(sd.cell_nodes())
+            case _:
+                raise NotImplementedError(
+                    f"VBDM1 is only implemented in 2D, not {sd.dim}D"
+                )
 
-        faces, cells, _ = sps.find(sd.cell_faces)
+        # Column i contains the faces that are connected to both the cell and the node
+        # of the pair i
+        node_faces = sd.face_nodes.T.tocsc()
+        pair_faces = sd.cell_faces[:, cells] * node_faces[:, nodes]
 
-        # Each cell-face pair appears twice, once for each node of the face
-        dof_enumeration = self.get_dof_enumeration(sd)[:, faces]
-        dofs = dof_enumeration.data
-        nodes = dof_enumeration.indices
+        num_faces = np.diff(pair_faces.indptr)
+        if np.any(num_faces != 2):
+            i = np.argmax(num_faces != 2)
+            raise ValueError(
+                "VBDM1 needs two faces of the cell at each of its nodes, but cell "
+                f"{cells[i]} has {num_faces[i]} at node {nodes[i]}"
+            )
 
-        return dofs, np.repeat(cells, 2), np.repeat(faces, 2), nodes
+        return nodes, cells, pair_faces.indices.reshape((2, -1), order="F")
+
+    def eval_at_cell_nodes(self, sd: pg.Grid) -> sps.csc_array:
+        r"""
+        Assembles the matrix for evaluating the vector field at the nodes of each cell.
+        At a node of the faces :math:`f` and :math:`g`, the value is the vector
+        :math:`q` such that :math:`q \cdot n_f` and :math:`q \cdot n_g` are the degrees
+        of freedom, with the normals scaled by the face areas.
+
+        Args:
+            sd (pg.Grid): The grid.
+
+        Returns:
+            sps.csc_array: The evaluation matrix, with a row for each component and
+            cell-node pair, with the pair index varying fastest, and a column for each
+            degree of freedom.
+
+        Raises:
+            ValueError: If two consecutive faces of a cell are aligned, since the
+                degrees of freedom do not determine the value at their common node.
+        """
+        nodes, cells, faces = self.get_faces_of_cell_nodes(sd)
+        num_pairs = nodes.size
+
+        # The arrays have the shape (component, face of the pair, pair)
+        normals = (sd.rotation_matrix @ sd.face_normals)[:, faces]
+
+        # The basis function of a dof is tangent to the other face of the pair
+        other_normals = normals[:, ::-1]
+        other_tangents = np.array([-other_normals[1], other_normals[0]])
+        normal_comp = np.sum(other_tangents * normals, axis=0)
+
+        # The normal component vanishes with the angle between the two faces
+        sines = normal_comp[0] / np.prod(sd.face_areas[faces], axis=0)
+        if np.any(np.abs(sines) < 1e-10):
+            i = np.argmin(np.abs(sines))
+            raise ValueError(
+                "VBDM1 does not support aligned consecutive faces, but the faces "
+                f"{faces[:, i]} of cell {cells[i]} are aligned at node {nodes[i]}"
+            )
+        data_IJ = other_tangents / normal_comp
+
+        pairs = np.arange(num_pairs)
+        rows_I = pairs + num_pairs * np.arange(sd.dim)[:, None, None]
+        dofs = self.get_dof_enumeration(sd)[nodes, faces].toarray()
+
+        rows_I = np.broadcast_to(rows_I, data_IJ.shape)
+        cols_J = np.broadcast_to(dofs, data_IJ.shape)
+
+        return sps.csc_array(
+            (data_IJ.ravel(), (rows_I.ravel(), cols_J.ravel())),
+            shape=(sd.dim * num_pairs, self.ndof(sd)),
+        )
 
     def proj_to_PwPolynomials(self, sd: pg.Grid) -> sps.csc_array:
         r"""
@@ -254,15 +323,10 @@ class VBDM1(pg.VDiscretization, pg.BDM1):
 
         .. math::
 
-            (\Pi q, \nabla m)_K = (q, \nabla m)_K
+            (\Pi q, w)_K = (q, w)_K
 
-        for all quadratic monomials :math:`m`. The right-hand side is computable from
-        the normal fluxes, since :math:`(q, \nabla m)_K = (q \cdot n, m)_{\partial K} -
-        (\nabla \cdot q, m)_K`, with a constant divergence.
-
-        The gradients span all the linear vector fields except for the rotation around
-        the cell center. This is fixed by asking that the degrees of freedom of
-        :math:`q - \Pi q` are orthogonal to the ones of the rotation.
+        for all linear vector fields :math:`w`, with the right-hand side computed from
+        the trace of :math:`q`, see :meth:`pg.VBDM1.assemble_proj_rhs`.
 
         Args:
             sd (pg.Grid): The grid.
@@ -271,43 +335,30 @@ class VBDM1(pg.VDiscretization, pg.BDM1):
             sps.csc_array: A sparse array in CSC format representing the projection from
                 VBDM1 to VecPwMLinears.
         """
-        # The monomials of VecPwMLinears are (1, x, y) for the first component and then
-        # for the second one, in the scaled coordinates (x, y) = (x - c) / diam.
-        # The test functions are the gradients of {x, y, x^2 / 2, xy, y^2 / 2}, scaled
-        # with the diameter, in terms of these monomials
-        gradients = np.array(
-            [
-                [1, 0, 0, 0, 0, 0],
-                [0, 0, 0, 1, 0, 0],
-                [0, 1, 0, 0, 0, 0],
-                [0, 0, 1, 0, 1, 0],
-                [0, 0, 0, 0, 0, 1],
-            ]
-        )
-        # The rotation (-y, x)
-        rotation = np.array([[0, 0, -1, 0, 1, 0]])
-
-        # The degrees of freedom of the rotation, for each cell-dof pair
-        D = self.assemble_dofs_of_monomials(sd)
-        rotation_dofs = D @ sps.kron(rotation.T, sps.eye_array(sd.num_cells))
-
-        # The left-hand side: the products of the test functions with the monomials
-        mass = pg.VecPwMLinears(pg.UNITARY_DATA).assemble_mass_matrix(sd)
-        lhs_gradients = sps.kron(gradients, sps.eye_array(sd.num_cells)) @ mass
-        lhs = sps.vstack((lhs_gradients, rotation_dofs.T @ D)).tocsc()
-
-        # The right-hand side: the products of the test functions with the basis
-        rhs_gradients = self.assemble_gradient_moments(sd)
-        rhs_rotation = rotation_dofs.T @ self.get_cell_dof_map(sd)
-        rhs = sps.vstack((rhs_gradients, rhs_rotation)).tocsc()
+        lhs = pg.VecPwMLinears(self.keyword).assemble_mass_matrix(sd)
+        rhs = self.assemble_proj_rhs(sd)
 
         return pg.block_diag_solver(lhs, rhs)
 
-    def assemble_gradient_moments(self, sd: pg.Grid) -> sps.csc_array:
+    def assemble_proj_rhs(self, sd: pg.Grid) -> sps.csc_array:
         r"""
-        Assembles the products :math:`(q, d \nabla m)_K` of the basis functions with the
-        gradients of the monomials :math:`\{x, y, x^2 / 2, xy, y^2 / 2\}`, in the
-        coordinates centered in the cell and scaled with its diameter :math:`d`.
+        Assembles the products :math:`(q, w)_K` of the basis functions with the
+        monomials of :class:`pg.VecPwMLinears`. Each monomial is a combination of a
+        gradient :math:`\nabla m` and of the rotation
+        :math:`x^\perp = (-x_2, x_1) = -\nabla^\perp |x|^2 / 2`, with
+        :math:`\nabla^\perp = (\partial_2, -\partial_1)` and :math:`x` centered in the
+        cell. The products are defined by the integration by parts, with the divergence
+        and the rotation of :math:`q` replaced by their means on the cell:
+
+        .. math::
+
+            (q, \nabla m)_K &= (q \cdot n, m - \bar m)_{\partial K}, \\
+            (q, x^\perp)_K &= (q \cdot t, r - \bar r)_{\partial K},
+            \quad r = |x|^2 / 2,
+
+        with :math:`t` the counterclockwise tangent and the bar denoting the mean on the
+        cell. The right-hand sides only depend on the values of :math:`q` at the nodes,
+        and they are exact for the linear vector fields.
 
         Args:
             sd (pg.Grid): The grid.
@@ -316,89 +367,77 @@ class VBDM1(pg.VDiscretization, pg.BDM1):
             sps.csc_array: The matrix with a row for each monomial and cell, with the
             cell index varying fastest, and a column for each degree of freedom.
         """
-        dofs, cells, faces, nodes = self.get_cell_dofs(sd)
-        orient = sd.cell_faces[faces, cells]
+        nodes, cells, faces = self.get_faces_of_cell_nodes(sd)
+        num_pairs = nodes.size
         diams = sd.cell_diameters()
 
-        def eval_monomials(coords: np.ndarray) -> np.ndarray:
+        # The outward normals and the counterclockwise tangents, scaled by the face
+        # areas. The arrays have the shape (component, face of the pair, pair)
+        orient = sd.cell_faces[faces, cells].toarray()
+        normals = (sd.rotation_matrix @ sd.face_normals)[:, faces] * orient
+        tangents = np.array([-normals[1], normals[0]])
+
+        # The coordinates in the plane of the grid
+        node_coords = sd.rotation_matrix @ sd.nodes
+        face_centers = sd.rotation_matrix @ sd.face_centers
+        cell_centers = sd.rotation_matrix @ sd.cell_centers
+
+        def eval_potentials(coords: np.ndarray) -> np.ndarray:
             """
-            Helper function to evaluate the monomials at one point for each cell-dof
-            pair.
+            Helper function to evaluate {x, y, x^2 / 2, xy, y^2 / 2}, with (x, y) the
+            coordinates centered in the cell of each pair and scaled with its diameter.
             """
-            x, y = (
-                sd.rotation_matrix @ (coords - sd.cell_centers[:, cells]) / diams[cells]
-            )
+            x = (coords[0] - cell_centers[0, cells]) / diams[cells]
+            y = (coords[1] - cell_centers[1, cells]) / diams[cells]
             return np.array([x, y, x**2 / 2, x * y, y**2 / 2])
 
-        # The term (q . n, m) on the face. The normal component is linear, equal to one
-        # at the node of the dof and zero at the other one, so that Simpson's rule is
-        # exact
-        vals_at_nodes = eval_monomials(sd.nodes[:, nodes])
-        vals_at_fc = eval_monomials(sd.face_centers[:, faces])
-        face_term = (vals_at_nodes + 2 * vals_at_fc) / 6
-
-        # The term (div q, m) on the cell. The flux of the basis function is 1 / 2 and
-        # its divergence is constant, so that we need the means of the monomials. These
-        # are zero for the linears, while the integrals of the quadratics are given by
-        # the mass matrix of PwMLinears
-        mass = pg.PwMLinears(pg.UNITARY_DATA).assemble_mass_matrix(sd)
+        # The means on the cells. They are zero for the linears, while the integrals of
+        # the quadratics are in the mass matrix of PwMLinears
+        mass = pg.PwMLinears(self.keyword).assemble_mass_matrix(sd)
         _, xx, yy = mass.diagonal().reshape((3, -1))
         _, xy = mass.diagonal(sd.num_cells).reshape((2, -1))
         zero = np.zeros(sd.num_cells)
         means = np.array([zero, zero, xx / 2, xy, yy / 2]) / sd.cell_volumes
-        cell_term = means[:, cells] / 2
 
-        data_IJ = orient * diams[cells] * (face_term - cell_term)
-        rows_I = cells + sd.num_cells * np.arange(5)[:, None]
-        cols_J = np.broadcast_to(dofs, data_IJ.shape)
+        # The means on each face of m - \bar m times the linear function equal to one at
+        # the node of the pair and zero at the other node. Simpson's rule is exact
+        vals_at_nodes = eval_potentials(node_coords[:, nodes])
+        vals_at_fc = eval_potentials(face_centers[:, faces])
+        face_means = (vals_at_nodes[:, None] + 2 * vals_at_fc) / 6
+        face_means -= means[:, None, cells] / 2
 
-        return sps.csc_array((data_IJ.ravel(), (rows_I.ravel(), cols_J.ravel())))
+        # The products with the gradients and with the rotation, in the scaled
+        # coordinates, in terms of the components of the value of q at the node
+        m_x, m_y, m_xx, m_xy, m_yy = face_means
+        grad_x, grad_y = normals * m_x, normals * m_y
+        grad_xx, grad_xy, grad_yy = normals * m_xx, normals * m_xy, normals * m_yy
+        rotation = tangents * (m_xx + m_yy)
 
-    def get_cell_dof_map(self, sd: pg.Grid) -> sps.csc_array:
-        """
-        Returns the map from the degrees of freedom to the cell-dof pairs.
-
-        Args:
-            sd (pg.Grid): The grid.
-
-        Returns:
-            sps.csc_array: The matrix with a row for each cell-dof pair and a column for
-            each degree of freedom.
-        """
-        dofs, _, _, _ = self.get_cell_dofs(sd)
-        return sps.csc_array((np.ones_like(dofs), (np.arange(dofs.size), dofs)))
-
-    def assemble_dofs_of_monomials(self, sd: pg.Grid) -> sps.csc_array:
-        """
-        Returns the matrix :math:`D` whose rows are the degrees of freedom applied to
-        the local monomial basis functions.
-
-        Args:
-            sd (pg.Grid): The grid.
-
-        Returns:
-            sps.csc_array: The matrix D, with a row for each cell-dof pair and a
-            column for each monomial.
-        """
-        # A dof is the dot product of the value at the node with the normal. We generate
-        # a matrix that has a row for each cell-dof pair.
-        dofs, cells, faces, nodes = self.get_cell_dofs(sd)
-        normals = sd.rotation_matrix @ sd.face_normals[:, faces]
-
-        # Evaluate the scalar monomials at the nodes and insert the constants
-        vals = (
-            sd.rotation_matrix
-            @ (sd.nodes[:, nodes] - sd.cell_centers[:, cells])
-            / sd.cell_diameters()[cells]
+        # The monomials of VecPwMLinears are (1, x, y) for the first component and then
+        # for the second one. The gradient of xy is (y, x) and the rotation is (-y, x)
+        products = np.array(
+            [
+                grad_x,
+                grad_xx,
+                (grad_xy - rotation) / 2,
+                grad_y,
+                (grad_xy + rotation) / 2,
+                grad_yy,
+            ]
         )
-        vals = np.vstack((np.ones(vals.shape[1]), vals))
 
-        # Multiply each component of the normal with each scalar monomial
-        data_IJ = (normals[:, None] * vals).reshape((-1, cells.size))
-        rows_I = np.broadcast_to(np.arange(dofs.size), data_IJ.shape)
-        cols_J = cells + sd.num_cells * np.arange(data_IJ.shape[0])[:, None]
+        # Sum over the two faces of the pair, and undo the scaling of the derivatives
+        data_IJ = products.sum(axis=2) * diams[cells]
+        rows_I = cells + sd.num_cells * np.arange(6)[:, None, None]
+        cols_J = np.arange(num_pairs) + num_pairs * np.arange(sd.dim)[:, None]
 
-        return sps.csc_array((data_IJ.ravel(), (rows_I.ravel(), cols_J.ravel())))
+        rows_I = np.broadcast_to(rows_I, data_IJ.shape)
+        cols_J = np.broadcast_to(cols_J, data_IJ.shape)
+        products_at_nodes = sps.csc_array(
+            (data_IJ.ravel(), (rows_I.ravel(), cols_J.ravel()))
+        )
+
+        return products_at_nodes @ self.eval_at_cell_nodes(sd)
 
     def assemble_stabilization(
         self, sd: pg.Grid, cell_weights: np.ndarray
@@ -406,7 +445,7 @@ class VBDM1(pg.VDiscretization, pg.BDM1):
         """
         Returns the stabilization term :math:`S` that measures the discrepancy between
         the basis function and its projection onto the monomials. This is computed by
-        evaluating the original degrees of freedom for the monomial projections.
+        evaluating both at the nodes of each cell.
 
         Args:
             sd (pg.Grid): The grid.
@@ -415,17 +454,17 @@ class VBDM1(pg.VDiscretization, pg.BDM1):
         Returns:
             sps.csc_array: The stabilization matrix S.
         """
-        D = self.assemble_dofs_of_monomials(sd)
-        proj = self.proj_to_PwPolynomials(sd)
+        # The values at the nodes of the scalar monomials, for each component
+        D = pg.VLagrange1(self.keyword).assemble_dofs_of_monomials(sd)
+        D = sps.block_diag([D] * sd.dim).tocsc()
 
-        Pi = D @ proj
+        eval_at_nodes = self.eval_at_cell_nodes(sd)
+        discrepancy = eval_at_nodes - D @ self.proj_to_PwPolynomials(sd)
 
-        # The identity maps each dof to the relevant cell-dof pairs. These can be
-        # compared with the output from Pi.
-        Id = self.get_cell_dof_map(sd)
-        _, cells, _, _ = self.get_cell_dofs(sd)
+        _, cells, _ = self.get_faces_of_cell_nodes(sd)
+        weights = sps.diags_array(np.tile(cell_weights[cells], sd.dim))
 
-        S = (Id - Pi).T @ sps.diags_array(cell_weights[cells]) @ (Id - Pi)
+        S = discrepancy.T @ weights @ discrepancy
 
         return S.tocsc()
 
@@ -445,7 +484,8 @@ class VBDM1(pg.VDiscretization, pg.BDM1):
             sps.csc_array: The mass matrix.
         """
         # The stabilization is scaled with the mean eigenvalue of the tensor on the
-        # tangent space of the grid, times the weight
+        # tangent space of the grid, times the weight, and with the mean cell volume
+        # per node
         inv_K = pg.get_cell_data(
             sd, data, self.keyword, pg.SECOND_ORDER_TENSOR, pg.MATRIX
         )
@@ -453,8 +493,11 @@ class VBDM1(pg.VDiscretization, pg.BDM1):
         R = sd.rotation_matrix
         trace = np.einsum("ij,jkc,ik->c", R, inv_K.values, R) / sd.dim
 
+        num_cell_nodes = np.diff(sd.cell_nodes().indptr)
+        cell_weights = weight * trace * sd.cell_volumes / num_cell_nodes
+
         M = super().assemble_mass_matrix(sd, data)
-        M += self.assemble_stabilization(sd, cell_weights=weight * trace)
+        M += self.assemble_stabilization(sd, cell_weights=cell_weights)
 
         return M
 
