@@ -166,20 +166,22 @@ def test_virtual_methods_not_implemented(method, unit_poly_sd):
         getattr(discr, method)(unit_poly_sd)
 
 
-def test_compute_mean_weight(unit_poly_sd):
+def test_compute_mean_weight_of_tensor(unit_poly_sd):
     # The value in the direction normal to the grid is not taken into account
-    sd = unit_poly_sd
     K = np.array([[3, 1, 0], [1, 2, 0], [0, 0, 100]])
-    weight = 1 + sd.cell_centers[0]
-    params = {
-        pg.SECOND_ORDER_TENSOR: pg.constant_tensor(sd.num_cells, K),
-        pg.WEIGHT: weight,
-    }
-    data = pp.initialize_data({}, "test", params)
+    tensor = pg.constant_tensor(unit_poly_sd.num_cells, K)
+    data = pp.initialize_data({}, "test", {pg.SECOND_ORDER_TENSOR: tensor})
 
-    mean_weight = pg.VRT0("test").compute_mean_weight(sd, data)
-    known = 2.5 * weight
-    assert np.allclose(mean_weight, known), f"Weights {mean_weight} != {known}"
+    mean_weight = pg.VRT0("test").compute_mean_weight(unit_poly_sd, data)
+    assert np.allclose(mean_weight, 2.5), f"Weights {mean_weight} != 2.5"
+
+
+def test_compute_mean_weight_of_scalar(unit_poly_sd):
+    weight = 1 + unit_poly_sd.cell_centers[0]
+    data = pp.initialize_data({}, "test", {pg.WEIGHT: weight})
+
+    mean_weight = pg.VRT0("test").compute_mean_weight(unit_poly_sd, data)
+    assert np.allclose(mean_weight, weight), f"Weights {mean_weight} != {weight}"
 
 
 def test_broken_directional_derivative_of_matrix_valued(unit_sd_2d):
