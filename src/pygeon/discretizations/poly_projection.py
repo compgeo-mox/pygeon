@@ -23,7 +23,7 @@ def get_PwPolynomials(
         piecewise polynomial discretization class.
 
     Raises:
-        KeyError: If the polynomial or the tensor order is not supported.
+        NotImplementedError: If the polynomial or the tensor order is not supported.
     """
     pwp_dict: dict[
         tuple[int, int],
@@ -40,7 +40,7 @@ def get_PwPolynomials(
         (2, pg.MATRIX): pg.MatPwQuadratics,
     }
     if (poly_order, tensor_order) not in pwp_dict:
-        raise KeyError(
+        raise NotImplementedError(
             "Unsupported polynomial order {:} and tensor order {:}.".format(
                 poly_order, tensor_order
             )
@@ -64,7 +64,7 @@ def get_PwMonomials(
         piecewise polynomial discretization class.
 
     Raises:
-        KeyError: If the polynomial or the tensor order is not supported.
+        NotImplementedError: If the polynomial or the tensor order is not supported.
     """
     pwp_dict: dict[
         tuple[int, int],
@@ -77,7 +77,7 @@ def get_PwMonomials(
         (0, pg.MATRIX): pg.MatPwMConstants,
     }
     if (poly_order, tensor_order) not in pwp_dict:
-        raise KeyError(
+        raise NotImplementedError(
             "Unsupported polynomial order {:} and tensor order {:}.".format(
                 poly_order, tensor_order
             )
