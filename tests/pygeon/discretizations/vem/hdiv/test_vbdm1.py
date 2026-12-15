@@ -116,9 +116,13 @@ def test_proj_to_RT0(discr, ref_square):
     assert matrix_equals(P.todense(), P_known)
 
 
-def test_proj_from_RT0(discr, ref_square):
-    with pytest.raises(NotImplementedError):
-        discr.proj_from_RT0(ref_square)
+def test_proj_from_RT0(discr, unit_poly_sd):
+    # The constant vector fields are in both spaces
+    func = lambda _: np.array([1, 2, 0])
+    interp_vrt0 = pg.VRT0("test").interpolate(unit_poly_sd, func)
+    interp = discr.proj_from_RT0(unit_poly_sd) @ interp_vrt0
+
+    assert np.allclose(interp, discr.interpolate(unit_poly_sd, func))
 
 
 def test_diff_matrix(discr, ref_square):

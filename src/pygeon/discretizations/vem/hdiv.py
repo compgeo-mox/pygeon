@@ -486,19 +486,6 @@ class VBDM1(pg.VDiscretization, pg.BDM1):
 
         return M
 
-    def proj_from_RT0(self, sd: pg.Grid) -> sps.csc_array:
-        """
-        Project the RT0 finite element space onto the H(div) finite element space.
-
-        Args:
-            sd (pg.Grid): The grid on which the projection is performed.
-
-        Raises:
-            NotImplementedError: This method is not implemented and should be
-                overridden in a subclass.
-        """
-        raise NotImplementedError
-
     def get_dof_enumeration(self, sd: pg.Grid) -> sps.csc_array:
         """
         Get the degree of freedom enumeration for a given grid. The faces are assumed to
