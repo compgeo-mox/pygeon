@@ -426,6 +426,14 @@ def test_to_callable_rejects_a_missing_time(coords):
         pg.exact.to_callable(x * pg.exact.time())
 
 
+def test_to_callable_rejects_a_wrong_shape(coords):
+    x, y, _ = coords
+
+    # A vector in the coordinates of a plane, with two components
+    with pytest.raises(ValueError):
+        pg.exact.to_callable(sp.Matrix([x, y]))
+
+
 def test_to_callable_rejects_wrong_coordinates(coords):
     x, _, _ = coords
 
