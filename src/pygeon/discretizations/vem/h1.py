@@ -62,10 +62,9 @@ class VLagrange1(pg.VDiscretization, pg.Lagrange1):
         avg_coords = np.add.reduceat(coords, cell_nodes.indptr[:-1], axis=1)
         avg_coords /= np.diff(cell_nodes.indptr)
 
-        # Evaluate the average value of the monomials {(x - c)/d, (y - c)/d, (z - c)/d}
-        # and insert the constants at the top.
-        vals = sd.rotation_matrix @ (avg_coords - sd.cell_centers) / sd.cell_diameters()
-        vals = np.vstack([np.ones(vals.shape[1]), vals])
+        # Evaluate the average value of the monomials
+        # {1, (x - c)/d, (y - c)/d, (z - c)/d}.
+        vals = pg.PwMLinears().eval_monomials(sd, avg_coords, np.arange(sd.num_cells))
 
         # Compute the averaging operator and pad it with zeros so it can be added to
         # G_tilde
@@ -168,13 +167,8 @@ class VLagrange1(pg.VDiscretization, pg.Lagrange1):
         cell_nodes = sd.cell_nodes()
         nodes, cells, _ = sps.find(cell_nodes)
 
-        # Evaluate the monomials and insert the constants.
-        vals = (
-            sd.rotation_matrix
-            @ (sd.nodes[:, nodes] - sd.cell_centers[:, cells])
-            / sd.cell_diameters()[cells]
-        )
-        vals = np.vstack((np.ones(vals.shape[1]), vals))
+        # Evaluate the monomials
+        vals = pg.PwMLinears().eval_monomials(sd, sd.nodes[:, nodes], cells)
 
         # Assemble
         D = sps.hstack(

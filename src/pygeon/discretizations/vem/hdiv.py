@@ -54,11 +54,7 @@ class VRT0(pg.VDiscretization, pg.RT0):
         # For the right-hand side, we need to compute
         # (q, \nabla m)_K = (q \cdot n, m)_{\partial K} = (q \cdot n) m(x_F)
         # so we evaluate the monomials at the face centers.
-        monomials_at_fc = (
-            sd.rotation_matrix
-            @ (sd.face_centers[:, faces] - sd.cell_centers[:, cells])
-            / diams[cells]
-        )
+        monomials_at_fc = p1.eval_monomials(sd, sd.face_centers[:, faces], cells)[1:]
 
         # Each cell-face pair appears dim times: first for all x-components, then y-
         # etc.

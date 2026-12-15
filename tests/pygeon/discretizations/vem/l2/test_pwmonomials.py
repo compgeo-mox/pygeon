@@ -20,3 +20,26 @@ def test_linears(unit_poly_sd):
     integrals = discr.proj_to_lower_PwPolynomials(sd) @ interp
     known = known * sd.cell_volumes
     assert np.allclose(integrals, known), f"Integrals {integrals} != {known}"
+
+
+def test_eval_monomials(unit_poly_sd):
+    # The monomials are 1 and the distances from the cell center over the diameter
+    sd = unit_poly_sd
+    cells = np.arange(sd.num_cells)
+    shift = np.array([[0.1], [-0.2], [0]])
+
+    vals = pg.PwMLinears().eval_monomials(sd, sd.cell_centers + shift, cells)
+    known = [
+        np.ones(sd.num_cells),
+        0.1 / sd.cell_diameters(),
+        -0.2 / sd.cell_diameters(),
+    ]
+    assert np.allclose(vals, known), f"Values {vals} != {known}"
+
+
+def test_compute_monomial_products(ref_square):
+    # On the unit square, with diameter sqrt(2), the integral of ((x - 1/2) / d)^2 is
+    # 1/24, and the monomials are orthogonal
+    products = pg.PwMLinears().compute_monomial_products(ref_square)[:, :, 0]
+    known = np.diag([1, 1 / 24, 1 / 24])
+    assert np.allclose(products, known), f"Products {products} != {known}"
