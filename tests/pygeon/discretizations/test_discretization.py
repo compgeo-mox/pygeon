@@ -1,6 +1,7 @@
 """Module contains general tests for all discretizations."""
 
 import numpy as np
+import porepy as pp
 import pytest
 
 import pygeon as pg
@@ -151,12 +152,34 @@ def test_get_broken_grad_discr(discr_class, known):
 
 
 @pytest.mark.parametrize(
-    "method", ["assemble_lumped_matrix", "proj_to_higher_PwPolynomials"]
+    "method",
+    [
+        "assemble_lumped_matrix",
+        "proj_to_higher_PwPolynomials",
+        "assemble_dofs_of_monomials",
+        "assemble_local_dofs",
+    ],
 )
 def test_virtual_methods_not_implemented(method, unit_poly_sd):
     discr = pg.PwMLinears()
     with pytest.raises(NotImplementedError, match="PwMLinears"):
         getattr(discr, method)(unit_poly_sd)
+
+
+def test_compute_mean_weight(unit_poly_sd):
+    # The value in the direction normal to the grid is not taken into account
+    sd = unit_poly_sd
+    K = np.array([[3, 1, 0], [1, 2, 0], [0, 0, 100]])
+    weight = 1 + sd.cell_centers[0]
+    params = {
+        pg.SECOND_ORDER_TENSOR: pg.constant_tensor(sd.num_cells, K),
+        pg.WEIGHT: weight,
+    }
+    data = pp.initialize_data({}, "test", params)
+
+    mean_weight = pg.VRT0("test").compute_mean_weight(sd, data)
+    known = 2.5 * weight
+    assert np.allclose(mean_weight, known), f"Weights {mean_weight} != {known}"
 
 
 def test_broken_directional_derivative_of_matrix_valued(unit_sd_2d):

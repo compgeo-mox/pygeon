@@ -34,8 +34,8 @@ class VecVLagrange1(pg.VDiscretization, pg.VecLagrange1):
         self, sd: pg.Grid, cell_weights: np.ndarray
     ) -> sps.csc_array:
         """
-        Returns the stabilization term of :meth:`pg.VLagrange1.assemble_stabilization`,
-        applied to each component of the vector field.
+        Returns the stabilization term of :class:`pg.VLagrange1`, applied to each
+        component of the vector field.
 
         Args:
             sd (pg.Grid): The grid.
