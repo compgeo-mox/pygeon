@@ -54,7 +54,7 @@ class VRT0(pg.VDiscretization, pg.RT0):
         # For the right-hand side, we need to compute
         # (q, \nabla m)_K = (q \cdot n, m)_{\partial K} = (q \cdot n) m(x_F)
         # so we evaluate the monomials at the face centers.
-        monomials_at_fc = p1.eval_monomials(sd, sd.face_centers[:, faces], cells)[1:]
+        monomials_at_fc = p1.eval_at_coords(sd, sd.face_centers[:, faces], cells)[1:]
 
         # Each cell-face pair appears dim times: first for all x-components, then y-
         # etc.
@@ -101,7 +101,9 @@ class VRT0(pg.VDiscretization, pg.RT0):
 
         return D
 
-    def assemble_local_dofs(self, sd: pg.Grid) -> Tuple[sps.csc_array, np.ndarray]:
+    def assemble_global_to_local_dofs(
+        self, sd: pg.Grid
+    ) -> Tuple[sps.csc_array, np.ndarray]:
         """
         Returns the map from the degrees of freedom to the local ones of each cell, i.e.
         from the faces to the cell-face pairs.
@@ -301,7 +303,7 @@ class VBDM1(pg.VDiscretization, pg.BDM1):
             Helper function to evaluate each m minus its mean, at the given point of
             each cell-node pair
             """
-            _, x, y = p1.eval_monomials(sd, coords, cells)
+            _, x, y = p1.eval_at_coords(sd, coords, cells)
             return np.array(
                 [
                     x,
@@ -429,7 +431,9 @@ class VBDM1(pg.VDiscretization, pg.BDM1):
         D = pg.VLagrange1(self.keyword).assemble_dofs_of_monomials(sd)
         return sps.block_diag([D] * sd.dim).tocsc()
 
-    def assemble_local_dofs(self, sd: pg.Grid) -> Tuple[sps.csc_array, np.ndarray]:
+    def assemble_global_to_local_dofs(
+        self, sd: pg.Grid
+    ) -> Tuple[sps.csc_array, np.ndarray]:
         """
         Returns the map from the degrees of freedom to the local ones of each cell, i.e.
         to the components of the values at its nodes.

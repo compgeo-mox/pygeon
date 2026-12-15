@@ -22,13 +22,13 @@ def test_linears(unit_poly_sd):
     assert np.allclose(integrals, known), f"Integrals {integrals} != {known}"
 
 
-def test_eval_monomials(unit_poly_sd):
+def test_eval_at_coords(unit_poly_sd):
     # The monomials are 1 and the distances from the cell center over the diameter
     sd = unit_poly_sd
     cells = np.arange(sd.num_cells)
     shift = np.array([[0.1], [-0.2], [0]])
 
-    vals = pg.PwMLinears().eval_monomials(sd, sd.cell_centers + shift, cells)
+    vals = pg.PwMLinears().eval_at_coords(sd, sd.cell_centers + shift, cells)
     known = [
         np.ones(sd.num_cells),
         0.1 / sd.cell_diameters(),

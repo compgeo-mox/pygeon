@@ -592,8 +592,8 @@ class VDiscretization(Discretization):
     def assemble_dofs_of_monomials(self, sd: pg.Grid) -> sps.csc_array:
         """
         Returns the matrix :math:`D` whose rows are the local degrees of freedom of
-        :meth:`pg.VDiscretization.assemble_local_dofs` applied to the local monomial
-        basis functions.
+        :meth:`pg.VDiscretization.assemble_global_to_local_dofs` applied to the local
+        monomial basis functions.
 
         Args:
             sd (pg.Grid): The grid.
@@ -605,7 +605,9 @@ class VDiscretization(Discretization):
             f"The dofs of the monomials are not implemented for {type(self).__name__}"
         )
 
-    def assemble_local_dofs(self, sd: pg.Grid) -> Tuple[sps.csc_array, np.ndarray]:
+    def assemble_global_to_local_dofs(
+        self, sd: pg.Grid
+    ) -> Tuple[sps.csc_array, np.ndarray]:
         """
         Returns the map from the degrees of freedom to the local ones of each cell, in
         which the degrees of freedom shared by several cells are repeated.
@@ -642,7 +644,7 @@ class VDiscretization(Discretization):
 
         # The identity maps the dofs to the local ones of each cell. These can be
         # compared with the output from Pi.
-        Id, cells = self.assemble_local_dofs(sd)
+        Id, cells = self.assemble_global_to_local_dofs(sd)
 
         S = (Id - Pi).T @ sps.diags_array(cell_weights[cells]) @ (Id - Pi)
 

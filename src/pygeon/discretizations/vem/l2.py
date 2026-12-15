@@ -41,7 +41,7 @@ class PwMLinears(pg.VDiscretization, pg.PwLinears):
     \subset L^2(\Omega)`, for a polytopal grid :math:`\Omega \subset \mathbb{R}^d`.
     """
 
-    def eval_monomials(
+    def eval_at_coords(
         self, sd: pg.Grid, coords: np.ndarray, cells: np.ndarray
     ) -> np.ndarray:
         r"""
@@ -83,21 +83,21 @@ class PwMLinears(pg.VDiscretization, pg.PwLinears):
         vals = np.zeros((sd.dim + 1, self.ndof_per_element(sd.dim), faces.size))
 
         # The first node is the cell center
-        vals[0] = self.eval_monomials(sd, sd.cell_centers[:, cells], cells)
+        vals[0] = self.eval_at_coords(sd, sd.cell_centers[:, cells], cells)
 
         # The second node is the face center
-        vals[1] = self.eval_monomials(sd, sd.face_centers[:, faces], cells)
+        vals[1] = self.eval_at_coords(sd, sd.face_centers[:, faces], cells)
 
         # In 2D and 3D, we also evaluate the monomials on the nodes of the ridge
         match sd.dim:
             case 2:
                 # The ridge is the node
-                vals[2] = self.eval_monomials(sd, sd.nodes[:, ridges], cells)
+                vals[2] = self.eval_at_coords(sd, sd.nodes[:, ridges], cells)
             case 3:
                 # The ridge has two nodes
                 for i in range(2):
                     node_i = sd.ridge_peaks.indices[sd.ridge_peaks.indptr[ridges] + i]
-                    vals[2 + i] = self.eval_monomials(sd, sd.nodes[:, node_i], cells)
+                    vals[2 + i] = self.eval_at_coords(sd, sd.nodes[:, node_i], cells)
 
         # Get the local mass matrix from the piecewise linears
         M_loc = pg.PwLinears().assemble_local_mass(sd.dim)
