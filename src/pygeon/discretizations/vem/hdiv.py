@@ -220,72 +220,6 @@ class VBDM1(pg.VDiscretization, pg.BDM1):
     defined_on_dim = np.array([False, False, True, False])
     """Defined only on 2D grids"""
 
-    def get_faces_of_cell_nodes(
-        self, sd: pg.Grid
-    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """
-        Lists the cell-node pairs, in the order of
-        :meth:`pg.VLagrange1.assemble_dofs_of_monomials`, and the faces of the cell that
-        meet at the node. These are assumed to be as many as the dimension of the grid.
-
-        Args:
-            sd (pg.Grid): The grid.
-
-        Returns:
-            Tuple[np.ndarray, np.ndarray, np.ndarray]: The node and the cell of each
-            pair, and the faces, of shape (sd.dim, num_pairs).
-        """
-        nodes, cells, _ = sps.find(sd.cell_nodes())
-
-        # Column i contains the faces that are connected to both the cell and the node
-        # of the pair i
-        node_faces = sd.face_nodes.T.tocsc()
-        pair_faces = sd.cell_faces[:, cells] * node_faces[:, nodes]
-
-        return nodes, cells, pair_faces.indices.reshape((sd.dim, -1), order="F")
-
-    def eval_at_cell_nodes(self, sd: pg.Grid) -> sps.csc_array:
-        r"""
-        Assembles the matrix for evaluating the vector field at the nodes of each cell.
-        At a node, the value is the vector :math:`q` such that, for each face :math:`f`
-        of the cell that contains the node, :math:`q \cdot n_f` is the degree of
-        freedom, with the normal :math:`n_f` scaled by the face area. These normals must
-        be linearly independent, otherwise the degrees of freedom do not determine
-        :math:`q`.
-
-        Args:
-            sd (pg.Grid): The grid.
-
-        Returns:
-            sps.csc_array: The evaluation matrix, with a row for each component and
-            cell-node pair, with the pair index varying fastest, and a column for each
-            degree of freedom.
-        """
-        nodes, _, faces = self.get_faces_of_cell_nodes(sd)
-        num_pairs = nodes.size
-
-        # The matrix of each pair has the normals of its faces in the rows, and maps the
-        # value at the node to the dofs. The columns of its inverse are the values of
-        # the basis functions
-        normals = (sd.rotation_matrix @ sd.face_normals)[:, faces]
-        basis = np.linalg.inv(normals.T)
-
-        # From the shape (pair, component, face of the pair) to (component, face of the
-        # pair, pair)
-        data_IJ = np.moveaxis(basis, 0, -1)
-
-        pairs = np.arange(num_pairs)
-        rows_I = pairs + num_pairs * np.arange(sd.dim)[:, None, None]
-        dofs = self.get_dof_enumeration(sd)[nodes, faces].toarray()
-
-        rows_I = np.broadcast_to(rows_I, data_IJ.shape)
-        cols_J = np.broadcast_to(dofs, data_IJ.shape)
-
-        return sps.csc_array(
-            (data_IJ.ravel(), (rows_I.ravel(), cols_J.ravel())),
-            shape=(sd.dim * num_pairs, self.ndof(sd)),
-        )
-
     def proj_to_PwPolynomials(self, sd: pg.Grid) -> sps.csc_array:
         r"""
         Constructs the projection matrix from :class:`pg.VBDM1` to the
@@ -420,6 +354,78 @@ class VBDM1(pg.VDiscretization, pg.BDM1):
 
         return products_at_nodes @ self.eval_at_cell_nodes(sd)
 
+    def get_faces_of_cell_nodes(
+        self, sd: pg.Grid
+    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """
+        Lists the cell-node pairs, in the order of
+        :meth:`pg.VLagrange1.assemble_dofs_of_monomials`, and the faces of the cell that
+        meet at the node. These are assumed to be as many as the dimension of the grid.
+
+        Args:
+            sd (pg.Grid): The grid.
+
+        Returns:
+            Tuple[np.ndarray, np.ndarray, np.ndarray]: The node and the cell of each
+            pair, and the faces, of shape (sd.dim, num_pairs).
+        """
+        nodes, cells, _ = sps.find(sd.cell_nodes())
+
+        # Column i contains the faces that are connected to both the cell and the node
+        # of the pair i
+        node_faces = sd.face_nodes.T.tocsc()
+        pair_faces = sd.cell_faces[:, cells] * node_faces[:, nodes]
+
+        return nodes, cells, pair_faces.indices.reshape((sd.dim, -1), order="F")
+
+    def eval_at_cell_nodes(self, sd: pg.Grid) -> sps.csc_array:
+        r"""
+        Assembles the matrix for evaluating the vector field at the nodes of each cell.
+        At a node, the value is the vector :math:`q` such that, for each face :math:`f`
+        of the cell that contains the node, :math:`q \cdot n_f` is the degree of
+        freedom, with the normal :math:`n_f` scaled by the face area. These normals must
+        be linearly independent, otherwise the degrees of freedom do not determine
+        :math:`q`.
+
+        Args:
+            sd (pg.Grid): The grid.
+
+        Returns:
+            sps.csc_array: The evaluation matrix, with a row for each component and
+            cell-node pair, with the pair index varying fastest, and a column for each
+            degree of freedom.
+        """
+        nodes, _, faces = self.get_faces_of_cell_nodes(sd)
+        num_pairs = nodes.size
+
+        # The matrix of each pair has the normals of its faces in the rows, and maps the
+        # value at the node to the dofs. The columns of its inverse are the values of
+        # the basis functions
+        normals = (sd.rotation_matrix @ sd.face_normals)[:, faces]
+        basis = np.linalg.inv(normals.T)
+
+        # From the shape (pair, component, face of the pair) to (component, face of the
+        # pair, pair)
+        data_IJ = np.moveaxis(basis, 0, -1)
+
+        # The dofs at each face, one for each of its nodes, are numbered as in BDM1. The
+        # lookup matrix has the index of the dof in the entry (node, face)
+        dofs_at_face = np.reshape(np.arange(self.ndof(sd)), (sd.num_faces, -1), "F")
+        dof_lookup = sd.face_nodes.copy()
+        dof_lookup.data = dofs_at_face.ravel()
+        dofs = dof_lookup[nodes, faces].toarray()
+
+        pairs = np.arange(num_pairs)
+        rows_I = pairs + num_pairs * np.arange(sd.dim)[:, None, None]
+
+        rows_I = np.broadcast_to(rows_I, data_IJ.shape)
+        cols_J = np.broadcast_to(dofs, data_IJ.shape)
+
+        return sps.csc_array(
+            (data_IJ.ravel(), (rows_I.ravel(), cols_J.ravel())),
+            shape=(sd.dim * num_pairs, self.ndof(sd)),
+        )
+
     def assemble_stabilization(
         self, sd: pg.Grid, cell_weights: np.ndarray
     ) -> sps.csc_array:
@@ -485,22 +491,3 @@ class VBDM1(pg.VDiscretization, pg.BDM1):
         M += self.assemble_stabilization(sd, cell_weights=cell_weights)
 
         return M
-
-    def get_dof_enumeration(self, sd: pg.Grid) -> sps.csc_array:
-        """
-        Get the degree of freedom enumeration for a given grid. The faces are assumed to
-        have as many nodes as the dimension of the grid.
-
-        Args:
-            sd (pg.Grid): The grid for which to compute the degree of freedom
-                enumeration.
-
-        Returns:
-            sps.csc_array: The degree of freedom enumeration.
-        """
-        dof = sd.face_nodes.copy()
-        # dof j of face f is numbered f + j * num_faces, as in BDM1
-        dof.data = (
-            np.arange(sd.num_faces)[:, None] + sd.num_faces * np.arange(sd.dim)[None, :]
-        ).ravel()
-        return dof
