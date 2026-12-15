@@ -486,19 +486,6 @@ class VBDM1(pg.VDiscretization, pg.BDM1):
 
         return M
 
-    def proj_to_VRT0(self, sd: pg.Grid) -> sps.csc_array:
-        """
-        Project the degrees of freedom to the space VRT0.
-
-        Args:
-            sd (pg.Grid): The grid on which to project the degrees of freedom.
-
-        Returns:
-            sps.csc_array: The projection matrix.
-        """
-        dof = self.get_dof_enumeration(sd).tocoo()
-        return sps.csc_array((np.ones(self.ndof(sd)) / 2, (dof.col, dof.data)))
-
     def proj_from_RT0(self, sd: pg.Grid) -> sps.csc_array:
         """
         Project the RT0 finite element space onto the H(div) finite element space.
@@ -511,24 +498,6 @@ class VBDM1(pg.VDiscretization, pg.BDM1):
                 overridden in a subclass.
         """
         raise NotImplementedError
-
-    def assemble_diff_matrix(self, sd: pg.Grid) -> sps.csc_array:
-        r"""
-        Assembles the matrix corresponding to the differential operator.
-
-        The divergence operator :math:`\nabla \cdot` of the H(div) space.
-
-        Args:
-            sd (pg.Grid): The grid.
-
-        Returns:
-            sps.csc_array: The differential matrix.
-        """
-        mvem = pg.VRT0(self.keyword)
-        VRT0_diff = mvem.assemble_diff_matrix(sd)
-
-        proj_to_vrt0 = self.proj_to_VRT0(sd)
-        return VRT0_diff @ proj_to_vrt0
 
     def get_dof_enumeration(self, sd: pg.Grid) -> sps.csc_array:
         """

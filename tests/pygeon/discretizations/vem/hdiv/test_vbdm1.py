@@ -98,8 +98,8 @@ def test_error_in_3d(discr, unit_sd_3d):
         discr.assemble_mass_matrix(unit_sd_3d)
 
 
-def test_proj_to_VRT0(discr, ref_square):
-    P = discr.proj_to_VRT0(ref_square)
+def test_proj_to_RT0(discr, ref_square):
+    P = discr.proj_to_RT0(ref_square)
 
     P_known = (
         np.array(
@@ -147,7 +147,7 @@ def test_interpolate(discr, ref_square):
     assert np.allclose(vals, vals_known)
 
     # projecting the interpolant gives the interpolant of the lowest order space
-    proj = discr.proj_to_VRT0(ref_square) @ vals
+    proj = discr.proj_to_RT0(ref_square) @ vals
     assert np.allclose(proj, pg.RT0("test").interpolate(ref_square, fun))
 
 
