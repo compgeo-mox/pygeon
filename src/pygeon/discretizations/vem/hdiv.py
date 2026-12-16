@@ -1,6 +1,6 @@
 """Module for the virtual element discretizations of the H(div) space."""
 
-from typing import Type
+from typing import Tuple, Type
 
 import numpy as np
 import scipy.sparse as sps
@@ -54,11 +54,7 @@ class VRT0(pg.VDiscretization, pg.RT0):
         # For the right-hand side, we need to compute
         # (q, \nabla m)_K = (q \cdot n, m)_{\partial K} = (q \cdot n) m(x_F)
         # so we evaluate the monomials at the face centers.
-        monomials_at_fc = (
-            sd.rotation_matrix
-            @ (sd.face_centers[:, faces] - sd.cell_centers[:, cells])
-            / diams[cells]
-        )
+        monomials_at_fc = p1.eval_at_coords(sd, sd.face_centers[:, faces], cells)[1:]
 
         # Each cell-face pair appears dim times: first for all x-components, then y-
         # etc.
@@ -105,36 +101,24 @@ class VRT0(pg.VDiscretization, pg.RT0):
 
         return D
 
-    def assemble_stabilization(
-        self, sd: pg.Grid, cell_weights: np.ndarray
-    ) -> sps.csc_array:
+    def assemble_global_to_local_dofs(
+        self, sd: pg.Grid
+    ) -> Tuple[sps.csc_array, np.ndarray]:
         """
-        Returns the stabilization term :math:`S` that measures the discrepancy between
-        the basis function and its projection onto the monomials. This is computed by
-        evaluating the original degrees of freedom for the monomial projections.
+        Returns the map from the degrees of freedom to the local ones of each cell, i.e.
+        from the faces to the cell-face pairs.
 
         Args:
             sd (pg.Grid): The grid.
-            cell_weights (np.ndarray): The scaling of the stabilization on each cell.
 
         Returns:
-            sps.csc_array: The stabilization matrix S.
+            Tuple[sps.csc_array, np.ndarray]: The map, with a row for each cell-face
+            pair, and the cell of each pair.
         """
-
-        D = self.assemble_dofs_of_monomials(sd)
-        proj = self.proj_to_PwPolynomials(sd)
-
-        Pi = D @ proj
-
         faces, cells, _ = sps.find(sd.cell_faces)
-
-        # The identity tensor maps the value from the face to the relevant cell-face
-        # pairs. These can be compared with the output from Pi.
         Id = sps.csc_array((np.ones_like(faces), (np.arange(faces.size), faces)))
 
-        S = (Id - Pi).T @ sps.diags_array(cell_weights[cells]) @ (Id - Pi)
-
-        return S.tocsc()
+        return Id, cells
 
     def assemble_mass_matrix(
         self, sd: pg.Grid, data: dict | None = None
@@ -151,16 +135,8 @@ class VRT0(pg.VDiscretization, pg.RT0):
         Returns:
             sps.csc_array: The mass matrix.
         """
-        # The stabilization is scaled with the mean eigenvalue of the tensor on the
-        # tangent space of the grid, times the weight
-        inv_K = pg.get_cell_data(
-            sd, data, self.keyword, pg.SECOND_ORDER_TENSOR, pg.MATRIX
-        )
-        weight = pg.get_cell_data(sd, data, self.keyword, pg.WEIGHT)
-        R = sd.rotation_matrix
-        trace = np.einsum("ij,jkc,ik->c", R, inv_K.values, R) / sd.dim
-
-        cell_weights = weight * trace * sd.cell_diameters() ** (2 - sd.dim)
+        scaling = sd.cell_diameters() ** (2 - sd.dim)
+        cell_weights = self.compute_mean_weight(sd, data) * scaling
 
         M = super().assemble_mass_matrix(sd, data)
         M += self.assemble_stabilization(sd, cell_weights=cell_weights)
