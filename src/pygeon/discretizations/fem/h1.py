@@ -142,9 +142,6 @@ class Lagrange1(Lagrange):
     poly_order = 1
     """Polynomial degree of the basis functions"""
 
-    defined_on_dim = np.array([True, True, True, True])
-    """Defined also on the point grid"""
-
     def ndof_per_entity(self, dim: int) -> np.ndarray:
         """
         Returns the number of degrees of freedom per geometric entity, ordered by
@@ -177,12 +174,8 @@ class Lagrange1(Lagrange):
         Returns:
             sps.csc_array: The differential matrix.
         """
-        match sd.dim:
-            case 1 | 2 | 3:
-                # The difference of the values at the two nodes of each edge
-                return sd.edge_nodes.T.tocsc()
-            case 0:
-                return sps.csc_array((0, 0))
+        # The difference of the values at the two nodes of each edge
+        return sd.edge_nodes.T.tocsc()
 
     def proj_to_PwPolynomials(self, sd: pg.Grid) -> sps.csc_array:
         r"""
@@ -215,15 +208,13 @@ class Lagrange1(Lagrange):
         Returns:
             sps.csc_array: The evaluation matrix.
         """
-        match sd.dim:
-            case 1 | 2 | 3:
-                # The mean of the values at the nodes of each cell
-                eval = sps.csc_array(sd.cell_nodes())
-                num_nodes = sps.diags_array(1.0 / sd.num_cell_nodes())
-                return (eval @ num_nodes).T.tocsc()
-            case 0:
-                # A point grid has no nodes, so no degrees of freedom
-                return sps.csc_array((sd.num_cells, 0))
+        # The mean of the values at the nodes of each cell. Only the stored entries are
+        # divided by the number of nodes, which is zero for the cell of a point grid
+        eval = sps.csc_array(sd.cell_nodes(), dtype=float)
+        num_cell_nodes = sd.num_cell_nodes()
+        eval.data /= np.repeat(num_cell_nodes, num_cell_nodes)
+
+        return eval.T.tocsc()
 
     def interpolate(
         self, sd: pg.Grid, func: Callable[[np.ndarray], np.ndarray]
