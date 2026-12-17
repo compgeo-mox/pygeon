@@ -3,6 +3,7 @@
 from typing import Tuple
 
 import numpy as np
+import porepy as pp
 import pytest
 import scipy.sparse as sps
 
@@ -97,6 +98,43 @@ def test_linear_flux_vbdm1(unit_poly_sd):
     q = ls.solve()[: known_q.size]
 
     assert np.allclose(q, known_q), f"Largest error {np.max(np.abs(q - known_q))}"
+
+
+def test_constant_flux_vbdm1_lumped(unit_poly_sd):
+    # The lumped matrix is exact for the constant fluxes, also on polygonal cells
+    sd = unit_poly_sd
+    K = np.array([[2, 0.5, 0], [0.5, 1, 0], [0, 0, 1]])
+    grad_p = np.array([2, -3, 0])
+
+    def q_func(_):
+        return -K @ grad_p
+
+    def p_func(x):
+        return 1 + grad_p @ x
+
+    discr_q = pg.VBDM1("test")
+    discr_p = pg.PwConstants("test")
+
+    inv_K = pg.constant_tensor(sd.num_cells, np.linalg.inv(K))
+    data = pp.initialize_data({}, "test", {pg.SECOND_ORDER_TENSOR: inv_K})
+
+    # assemble the saddle point problem
+    face_mass = discr_q.assemble_lumped_matrix(sd, data)
+    cell_mass = discr_p.assemble_mass_matrix(sd)
+    div = cell_mass @ discr_q.assemble_diff_matrix(sd)
+    spp = sps.block_array([[face_mass, -div.T], [div, None]]).tocsc()
+
+    # impose the pressure on the whole boundary
+    b_faces = sd.tags["domain_boundary_faces"]
+    bc_val = -discr_q.assemble_nat_bc(sd, p_func, b_faces)
+    rhs = np.concatenate((bc_val, np.zeros(sd.num_cells)))
+
+    x = pg.LinearSystem(spp, rhs).solve()
+    known_q = discr_q.interpolate(sd, q_func)
+    known_p = discr_p.interpolate(sd, p_func)
+    error = np.max(np.abs(x - np.concatenate((known_q, known_p))))
+
+    assert np.isclose(error, 0), f"Largest error {error}"
 
 
 def test_convergence_2D(discr):

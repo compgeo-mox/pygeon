@@ -184,7 +184,8 @@ class VBDM1(pg.VDiscretization, pg.BDM1):
     At each node of a cell, the degrees of freedom of the faces that meet there give the
     value of the vector field, and the trace on each face is linear between these
     values. The projection on the linear vector fields is computed from the trace. On
-    segments and triangles, the mass matrix is the one of :class:`pg.BDM1`.
+    segments and triangles, the mass matrix and the lumped one are the ones of
+    :class:`pg.BDM1`.
     """
 
     poly_order = 1
@@ -386,6 +387,29 @@ class VBDM1(pg.VDiscretization, pg.BDM1):
 
         return nodes, cells, pair_faces.indices.reshape((sd.dim, -1), order="F")
 
+    def get_dofs_of_cell_nodes(
+        self, sd: pg.Grid, nodes: np.ndarray, faces: np.ndarray
+    ) -> np.ndarray:
+        """
+        Lists the degrees of freedom at the nodes of each cell, one for each of the
+        faces of :meth:`pg.VBDM1.get_faces_of_cell_nodes`.
+
+        Args:
+            sd (pg.Grid): The grid.
+            nodes (np.ndarray): The node of each cell-node pair.
+            faces (np.ndarray): The faces of each pair, of shape (sd.dim, num_pairs).
+
+        Returns:
+            np.ndarray: The degrees of freedom, of shape (sd.dim, num_pairs).
+        """
+        # The dofs at each face, one for each of its nodes, are numbered as in BDM1. The
+        # lookup matrix has the index of the dof in the entry (node, face)
+        dofs_at_face = np.reshape(np.arange(self.ndof(sd)), (sd.num_faces, -1), "F")
+        dof_lookup = sd.face_nodes.copy()
+        dof_lookup.data = dofs_at_face.ravel()
+
+        return dof_lookup[nodes, faces].toarray()
+
     def eval_at_cell_nodes(self, sd: pg.Grid) -> sps.csc_array:
         r"""
         Assembles the matrix for evaluating the vector field at the nodes of each cell.
@@ -416,12 +440,7 @@ class VBDM1(pg.VDiscretization, pg.BDM1):
         # pair, pair)
         data_IJ = np.moveaxis(basis, 0, -1)
 
-        # The dofs at each face, one for each of its nodes, are numbered as in BDM1. The
-        # lookup matrix has the index of the dof in the entry (node, face)
-        dofs_at_face = np.reshape(np.arange(self.ndof(sd)), (sd.num_faces, -1), "F")
-        dof_lookup = sd.face_nodes.copy()
-        dof_lookup.data = dofs_at_face.ravel()
-        dofs = dof_lookup[nodes, faces].toarray()
+        dofs = self.get_dofs_of_cell_nodes(sd, nodes, faces)
 
         pairs = np.arange(num_pairs)
         rows_I = pairs + num_pairs * np.arange(sd.dim)[:, None, None]
@@ -491,3 +510,75 @@ class VBDM1(pg.VDiscretization, pg.BDM1):
         M += self.assemble_stabilization(sd, cell_weights=cell_weights)
 
         return M
+
+    def assemble_lumped_matrix(
+        self, sd: pg.Grid, data: dict | None = None
+    ) -> sps.csc_array:
+        r"""
+        Assembles the lumped mass matrix :math:`L`, which couples only the degrees of
+        freedom at the same node,
+
+        .. math::
+
+            (L q, w) = \sum_K \sum_{v \in K} \sum_{f \ni v} K^{-1} q(v) \cdot
+            (\varphi_v, x - x_K)_f \, (w \cdot n_f)(v),
+
+        with :math:`q(v)` the value at the node :math:`v`, see
+        :meth:`pg.VBDM1.eval_at_cell_nodes`, :math:`x_K` the cell center, :math:`n_f`
+        the outward normal, and :math:`\varphi_v` the trace of
+        :meth:`pg.VBDM1.compute_trace_moments`. For a linear pressure :math:`p` and
+        :math:`q = -K \nabla p`, the sum on a cell is :math:`-(p - p(x_K), w \cdot
+        n)_{\partial K}`, so that the mixed method is exact for the constant fluxes. In
+        2D, after the elimination of the fluxes it is the MPFA-O method with the
+        pressure continuous at the points :math:`(2 x_f + v) / 3`, with :math:`x_f` the
+        face center.
+
+        On polygons the matrix is in general not symmetric. In 2D, it is singular if
+        only two cells meet at an inner node and :math:`K` is the same in both: the
+        value :math:`q(v)` is also the same, so that the rows of the two faces are
+        proportional.
+
+        Args:
+            sd (pg.Grid): The grid.
+            data (dict | None): Optional dictionary with physical parameters for
+                scaling.
+
+        Returns:
+            sps.csc_array: The lumped mass matrix.
+        """
+        nodes, cells, faces = self.get_faces_of_cell_nodes(sd)
+
+        # The means of phi_v (x - x_K) on the faces, in the plane of the grid, of shape
+        # (component, face of the pair, pair). The linear monomials are (x - x_K) / d
+        p1 = pg.PwMLinears(self.keyword)
+        trace_moments = self.compute_trace_moments(sd, p1, nodes, cells, faces)
+        dist = trace_moments[1:] * sd.cell_diameters()[cells]
+
+        # Multiply by the inverse tensor, in the plane of the grid
+        inv_K = pg.get_cell_data(
+            sd, data, self.keyword, pg.SECOND_ORDER_TENSOR, pg.MATRIX
+        )
+        weight = pg.get_cell_data(sd, data, self.keyword, pg.WEIGHT)
+        R = sd.rotation_matrix
+        inv_K_plane = np.einsum("ai,ijc,bj->abc", R, inv_K.values, R)
+        inv_K_dist = np.einsum("abp,bfp->afp", inv_K_plane[:, :, cells], dist)
+
+        # The face area is already in the dofs of w
+        orient = sd.cell_faces[faces, cells].toarray()
+        data_IJ = weight[cells] * orient * inv_K_dist
+
+        # The rows are the dofs of w, the columns the components of q at the nodes, as
+        # the rows of eval_at_cell_nodes
+        num_pairs = nodes.size
+        rows_I = self.get_dofs_of_cell_nodes(sd, nodes, faces)
+        cols_J = np.arange(num_pairs) + num_pairs * np.arange(sd.dim)[:, None, None]
+
+        rows_I = np.broadcast_to(rows_I, data_IJ.shape)
+        cols_J = np.broadcast_to(cols_J, data_IJ.shape)
+
+        products = sps.csc_array(
+            (data_IJ.ravel(), (rows_I.ravel(), cols_J.ravel())),
+            shape=(self.ndof(sd), sd.dim * num_pairs),
+        )
+
+        return products @ self.eval_at_cell_nodes(sd)

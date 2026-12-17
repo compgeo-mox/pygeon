@@ -39,9 +39,10 @@ def test_mass_matrix(discr, ref_square):
     assert matrix_equals(M.todense(), M_known)
 
 
-def test_mass_matrix_on_simplices(discr, unit_sd):
-    # On segments and triangles the mass matrix is the one of BDM1, also with a tensor
-    # and a weight
+@pytest.mark.parametrize("method", ["assemble_mass_matrix", "assemble_lumped_matrix"])
+def test_mass_matrix_on_simplices(discr, unit_sd, method):
+    # On segments and triangles the mass matrix and the lumped one are the ones of BDM1,
+    # also with a tensor and a weight
     if not discr.defined_on_dim[unit_sd.dim]:
         pytest.skip(f"VBDM1 is not defined in {unit_sd.dim}D")
 
@@ -52,8 +53,8 @@ def test_mass_matrix_on_simplices(discr, unit_sd):
     }
     data = pp.initialize_data({}, "test", params)
 
-    M = discr.assemble_mass_matrix(unit_sd, data)
-    M_known = pg.BDM1("test").assemble_mass_matrix(unit_sd, data)
+    M = getattr(discr, method)(unit_sd, data)
+    M_known = getattr(pg.BDM1("test"), method)(unit_sd, data)
     assert matrix_equals(M.todense(), M_known.todense())
 
 
@@ -122,6 +123,8 @@ def test_proj_to_PwPolynomials(discr, unit_poly_sd):
 def test_error_in_3d(discr, unit_sd_3d):
     with pytest.raises(NotImplementedError):
         discr.assemble_mass_matrix(unit_sd_3d)
+    with pytest.raises(NotImplementedError):
+        discr.assemble_lumped_matrix(unit_sd_3d)
 
 
 def test_proj_to_RT0(discr, ref_square):
@@ -181,9 +184,40 @@ def test_interpolate(discr, ref_square):
     assert np.allclose(proj, pg.RT0("test").interpolate(ref_square, fun))
 
 
-def test_lumped(discr, ref_square):
-    with pytest.raises(NotImplementedError):
-        discr.assemble_lumped_matrix(ref_square)
+def test_lumped_matrix(discr, ref_square):
+    L = discr.assemble_lumped_matrix(ref_square)
+
+    # At the node (0, 0), the vectors x_{f, v} - x_K are (-1, -3) / 6 on the bottom face
+    # and (-3, -1) / 6 on the left one, which gives 3 / 12 on the diagonal and 1 / 12
+    # between the two outward fluxes. The other nodes are the same by symmetry, and the
+    # normals of the left and bottom faces point inward
+    L_known = (
+        np.array(
+            [
+                [3, 0, 0, 0, 0, 0, 1, 0],
+                [0, 3, -1, 0, 0, 0, 0, 0],
+                [0, -1, 3, 0, 0, 0, 0, 0],
+                [0, 0, 0, 3, 0, 1, 0, 0],
+                [0, 0, 0, 0, 3, 0, 0, -1],
+                [0, 0, 0, 1, 0, 3, 0, 0],
+                [1, 0, 0, 0, 0, 0, 3, 0],
+                [0, 0, 0, 0, -1, 0, 0, 3],
+            ]
+        )
+        / 12
+    )
+
+    assert matrix_equals(L.todense(), L_known)
+
+
+def test_lumped_matrix_with_small_weight(discr, unit_poly_sd):
+    # The entries of the cells with a very small weight are not removed
+    weight = np.full(unit_poly_sd.num_cells, 1e-14)
+    weight[0] = 1
+    data = pp.initialize_data({}, "test", {pg.WEIGHT: weight})
+
+    diagonal = discr.assemble_lumped_matrix(unit_poly_sd, data).diagonal()
+    assert np.all(diagonal > 0), f"Diagonal {diagonal}"
 
 
 def test_assemble_nat_bc(discr, pentagon_sd):

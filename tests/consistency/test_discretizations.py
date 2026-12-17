@@ -104,7 +104,6 @@ def test_inner_products_are_invariant_under_rotation(discr, field, unit_sd):
         pg.VecPwMConstants,
         pg.VecPwMLinears,
         pg.MatPwMConstants,
-        pg.VBDM1,
     )
     if isinstance(discr, no_lumped):
         methods = [method for method in methods if "lumped" not in method]
