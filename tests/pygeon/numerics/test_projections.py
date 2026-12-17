@@ -26,9 +26,10 @@ def test_eval_at_cc_pwconstants(mdg: pg.MixedDimensionalGrid):
 
 @pytest.mark.parametrize("discr_class", [pg.Lagrange1, pg.RT0, pg.VecLagrange1])
 def test_eval_with_empty_blocks(discr_class, mdg):
-    # The spaces without dofs on the intersection points of the fractures give empty
-    # blocks there, with a row for each component at the cell of the point. That cell
-    # has no nodes: errstate turns a division by their number into an error
+    # These spaces have no dofs on the intersection points of the fractures. The
+    # evaluation there must give a block with no columns and a row for each component,
+    # without dividing by the number of nodes of the cell, which is zero: errstate turns
+    # the division into an error
     discr = discr_class("test")
     with np.errstate(divide="raise"):
         P = pg.eval_at_cell_centers(mdg, discr)
