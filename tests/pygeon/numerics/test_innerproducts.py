@@ -67,14 +67,14 @@ def test_keywords(mdg_embedded_frac_2d):
 
 def test_mass_with_empty_blocks(mdg):
     # Lagrange1 has no dofs on the intersection points of the fractures, so their blocks
-    # are empty. The mass of the function equal to one is the measure of the other
-    # subdomains
+    # are empty. The squared norm of the function equal to one is the measure of the
+    # other subdomains
     M = pg.cell_mass(mdg, pg.Lagrange1("test"))
     one = np.ones(M.shape[0])
 
     known = sum(np.sum(sd.cell_volumes) for sd in mdg.subdomains() if sd.dim > 0)
-    mass = one @ M @ one
-    assert np.isclose(mass, known), f"Mass {mass} instead of {known}"
+    squared_norm = one @ M @ one
+    assert np.isclose(squared_norm, known), f"{squared_norm} instead of {known}"
 
 
 def test_wrong_value(unit_sd_3d):
