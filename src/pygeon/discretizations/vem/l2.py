@@ -66,7 +66,8 @@ class PwMLinears(pg.VDiscretization, pg.PwLinears):
 
     def compute_monomial_products(self, sd: pg.Grid) -> np.ndarray:
         """
-        Computes the integral of the product of each pair of monomials on each cell.
+        Computes the integral of the product of each pair of monomials on each cell. The
+        products of orthogonal monomials are exactly zero, without round-off.
 
         Args:
             sd (pg.Grid): The grid.
@@ -111,6 +112,11 @@ class PwMLinears(pg.VDiscretization, pg.PwLinears):
         indices = cast(Any, (slice(None), slice(None), cells))  # For mypy
         np.add.at(products, indices, sub_prods)
 
+        # Remove the round-off of the orthogonal monomials, relative to the largest
+        # product of the same cell, since the cells can have very different volumes
+        max_products = np.max(np.abs(products), axis=(0, 1))
+        products[np.abs(products) <= 1e-10 * max_products] = 0
+
         return products
 
     def assemble_mass_matrix(
@@ -136,8 +142,9 @@ class PwMLinears(pg.VDiscretization, pg.PwLinears):
         cols_J = np.transpose(rows_I, (1, 0, 2))
 
         M = sps.csc_array((data_IJ.ravel(), (rows_I.ravel(), cols_J.ravel())))
+        M.eliminate_zeros()
 
-        return pg.drop_small_entries(M)
+        return M
 
     def eval_at_cell_centers(self, sd: pg.Grid) -> sps.csc_array:
         """

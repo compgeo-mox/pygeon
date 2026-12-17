@@ -1,6 +1,7 @@
 """Module contains specific tests for the piecewise monomials."""
 
 import numpy as np
+import porepy as pp
 
 import pygeon as pg
 
@@ -43,3 +44,18 @@ def test_compute_monomial_products(ref_square):
     products = pg.PwMLinears().compute_monomial_products(ref_square)[:, :, 0]
     known = np.diag([1, 1 / 24, 1 / 24])
     assert np.allclose(products, known), f"Products {products} != {known}"
+
+
+def test_mass_matrix_with_small_weight(unit_poly_sd):
+    # The entries of the cells with a very small weight are not removed: the diagonal
+    # scales with the weight of the cell
+    sd = unit_poly_sd
+    discr = pg.PwMLinears("test")
+    weight = np.ones(sd.num_cells)
+    weight[0] = 1e-14
+    data = pp.initialize_data({}, "test", {pg.WEIGHT: weight})
+
+    diagonal = discr.assemble_mass_matrix(sd, data).diagonal()
+    num_monomials = discr.ndof_per_element(sd.dim)
+    known = discr.assemble_mass_matrix(sd).diagonal() * np.tile(weight, num_monomials)
+    assert np.allclose(diagonal / known, 1), f"Diagonal {diagonal} != {known}"
