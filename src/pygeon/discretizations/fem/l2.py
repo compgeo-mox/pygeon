@@ -15,11 +15,11 @@ class PwPolynomials(pg.Discretization):
     domain :math:`\Omega \subset \mathbb{R}^d`.
 
     **Degrees of freedom.** On each cell, the degrees of freedom are the values at
-    the nodes of the Lagrange basis, :math:`\lambda = \alpha / k` in barycentric
-    coordinates, see :meth:`pg.BernsteinBasis.lagrange_nodes`. The barycentric
+    the points of the Lagrange basis, :math:`\lambda = \alpha / k` in barycentric
+    coordinates, see :meth:`pg.BernsteinBasis.lagrange_points`. The barycentric
     coordinate :math:`\lambda_i` is the one of the vertex :math:`x_i` of the cell,
     with the vertices in the order of ``sd.cell_nodes()``, i.e. of increasing global
-    index. The nodes are in the order of
+    index. The points are in the order of
     :meth:`pg.BernsteinBasis.compute_multi_indices`: first the vertices, then the
     edges, the faces, and the interior, each subsimplex in the lexicographic order of
     its vertices, and within a subsimplex the multi-indices in decreasing
@@ -27,7 +27,7 @@ class PwPolynomials(pg.Discretization):
     degrees of freedom are
 
     ===== ============== ===================
-    i     :math:`\alpha` node
+    i     :math:`\alpha` point
     ===== ============== ===================
     0-2   (3, 0, 0), ... the vertices
     3, 4  (2, 1, 0),     the edge x0 x1
@@ -42,7 +42,7 @@ class PwPolynomials(pg.Discretization):
     For the order 2 on a triangle, the basis functions are
     :math:`\lambda_i (2 \lambda_i - 1)` at the vertices and
     :math:`4 \lambda_i \lambda_j` at the midpoints of the edges, each equal to one at
-    its node and zero at the other ones. The piecewise constants are the exception:
+    its point and zero at the other ones. The piecewise constants are the exception:
     their degree of freedom is the integral on the cell, see :meth:`dof_scaling`.
 
     **Numbering.** The degree of freedom of the local basis function i on the cell c
@@ -86,11 +86,11 @@ class PwPolynomials(pg.Discretization):
 
     def dof_scaling(self, sd: pg.Grid, order: int) -> np.ndarray:
         """
-        The factor between the degrees of freedom and the values at the nodes in each
-        cell: the cell volumes for the piecewise constants, whose degrees of freedom
-        are the integrals on the cells, and one for the other orders. The local
-        matrices act on the values, so that the operators divide by it on the side of
-        the domain and multiply by it on the side of the range.
+        The factor between the degrees of freedom and the values at the Lagrange
+        points in each cell: the cell volumes for the piecewise constants, whose
+        degrees of freedom are the integrals on the cells, and one for the other
+        orders. The local matrices act on the values, so that the operators divide by
+        it on the side of the domain and multiply by it on the side of the range.
 
         Args:
             sd (pg.Grid): The grid.
@@ -311,10 +311,11 @@ class PwPolynomials(pg.Discretization):
         :math:`[\mathbb{P}_{k-1}(\Omega)]^{d + 1}`. They do not depend on the cell:
         they map a polynomial of order k to one of order k - 1 in the same barycentric
         coordinates. In the Bernstein basis they are the sparse matrices
-        :math:`D^B_i` of :meth:`pg.BernsteinBasis.derivatives`, and in the Lagrange
-        bases of the degrees of freedom they are :math:`V_{k-1} D^B_i V_k^{-1}`, with
-        the Bernstein--Vandermonde matrices :math:`V_k` of
-        :meth:`pg.BernsteinBasis.to_lagrange`. Stacked, and the same on every cell,
+        :math:`D^B_i` of :meth:`pg.BernsteinBasis.assemble_partial_derivatives`, and
+        in the Lagrange bases of the degrees of freedom they are
+        :math:`V_{k-1} D^B_i V_k^{-1}`, with the Bernstein--Vandermonde matrices
+        :math:`V_k` of :meth:`pg.BernsteinBasis.to_lagrange`. Stacked, and the same on
+        every cell,
 
         .. math::
 
@@ -335,7 +336,7 @@ class PwPolynomials(pg.Discretization):
         # the Bernstein basis, one block of rows per barycentric coordinate
         local = [
             low.to_lagrange() @ D_i @ basis.to_bernstein()
-            for D_i in basis.derivatives()
+            for D_i in basis.assemble_partial_derivatives()
         ]
         return self.assemble_from_local(np.vstack(local), np.ones(sd.num_cells))
 
@@ -474,8 +475,8 @@ class PwPolynomials(pg.Discretization):
         :math:`\varphi_i, \varphi_j` being the local basis functions of the
         piecewise polynomials on a d-simplex :math:`S` with measure 1, exactly. The
         mass matrix :math:`M^B` of the Bernstein basis, see
-        :meth:`pg.BernsteinBasis.mass`, is a bilinear form, so that it changes to the
-        Lagrange basis on both sides,
+        :meth:`pg.BernsteinBasis.assemble_mass_matrix`, is a bilinear form, so that
+        it changes to the Lagrange basis on both sides,
 
         .. math::
 
@@ -488,7 +489,10 @@ class PwPolynomials(pg.Discretization):
             np.ndarray: Local mass matrix for piecewise polynomials.
         """
         basis = pg.BernsteinBasis(dim, self.poly_order)
-        return basis.to_bernstein().T @ basis.mass(basis) @ basis.to_bernstein()
+        # From the Lagrange to the Bernstein coefficients, for the trial and the test
+        # functions
+        to_bernstein = basis.to_bernstein()
+        return to_bernstein.T @ basis.assemble_mass_matrix() @ to_bernstein
 
     def assemble_local_lumped_mass(self, dim: int) -> np.ndarray:
         r"""
@@ -563,7 +567,8 @@ class PwPolynomials(pg.Discretization):
         the solution of :math:`(p, q)_K = (u, q)_K` for all q of order k - 1, i.e. of
         :math:`M^B_{k-1,k-1} c_p = M^B_{k-1,k} c_u`, with :math:`M^B_{m,n}` the mass
         matrix between the Bernstein bases of the orders m and n, see
-        :meth:`pg.BernsteinBasis.mass` and :meth:`pg.BernsteinBasis.l2_projection`.
+        :meth:`pg.BernsteinBasis.assemble_inner_product` and
+        :meth:`pg.BernsteinBasis.assemble_l2_projection`.
         The factor :math:`|K|` cancels out, so that the local matrix is the same on
         every cell and, in the Lagrange bases,
 
@@ -588,7 +593,8 @@ class PwPolynomials(pg.Discretization):
         # Bernstein coefficients of order k, the L2 projection onto the Bernstein
         # basis of order k - 1, and back to the Lagrange coefficients of order k - 1
         basis, low = pg.BernsteinBasis(dim, k), pg.BernsteinBasis(dim, k - 1)
-        local = low.to_lagrange() @ basis.l2_projection(low) @ basis.to_bernstein()
+        projection = basis.assemble_l2_projection(low)
+        local = low.to_lagrange() @ projection @ basis.to_bernstein()
 
         # From the degrees of freedom of the order k to the ones of the order k - 1
         scaling = self.dof_scaling(sd, k - 1) / self.dof_scaling(sd, k)
@@ -602,10 +608,10 @@ class PwPolynomials(pg.Discretization):
         :math:`\mathbb{P}_{k+1}(\Omega)`, exactly, i.e. it is the inclusion.
 
         A polynomial of order k is also one of order k + 1, whose degrees of freedom
-        are its values at the nodes :math:`\lambda_\beta` of order k + 1. From the
+        are its values at the points :math:`\lambda_\beta` of order k + 1. From the
         degrees of freedom of order k, the Bernstein coefficients are
         :math:`V_k^{-1} u`, and the values follow from the Bernstein polynomials
-        :math:`B_k` at those nodes, see :meth:`pg.BernsteinBasis.eval_lagrange`, the
+        :math:`B_k` at those points, see :meth:`pg.BernsteinBasis.eval_lagrange`, the
         same on every cell,
 
         .. math::
@@ -620,7 +626,7 @@ class PwPolynomials(pg.Discretization):
         """
         k, dim = self.poly_order, sd.dim
         basis, high = pg.BernsteinBasis(dim, k), pg.BernsteinBasis(dim, k + 1)
-        local = basis.eval_lagrange(high.lagrange_nodes())
+        local = basis.eval_lagrange(high.lagrange_points())
 
         # From the degrees of freedom of the order k to the ones of the order k + 1
         scaling = self.dof_scaling(sd, k + 1) / self.dof_scaling(sd, k)
@@ -661,7 +667,7 @@ class PwPolynomials(pg.Discretization):
         points inside each cell K, so that a function discontinuous across the cells
         is sampled on a single side, in three steps:
 
-        1. The points are the nodes of the Lagrange basis shrunk toward the
+        1. The points are the Lagrange points shrunk toward the
            barycenter :math:`\lambda_c = (1, \dots, 1) / (d + 1)`, in barycentric
            coordinates,
 
@@ -670,9 +676,9 @@ class PwPolynomials(pg.Discretization):
                \mu_\alpha = \lambda_c + s \left( \frac{\alpha}{k} - \lambda_c
                \right), \qquad s = \frac{1}{\sqrt{d + 2}}.
 
-           They are unisolvent for :math:`\mathbb{P}_k` as the nodes, being their
-           image by a homothety, and, for k = 1, they are the Gauss points of a
-           quadrature rule of order 2.
+           They are unisolvent for :math:`\mathbb{P}_k` as the Lagrange points,
+           being their image by a homothety, and, for k = 1, they are the Gauss points
+           of a quadrature rule of order 2.
 
         2. The function is evaluated at the points of each cell,
            :math:`x_K(\mu) = \sum_i \mu_i x_{K, i}`, with :math:`x_{K, i}` the
@@ -704,7 +710,7 @@ class PwPolynomials(pg.Discretization):
 
         # The points inside the simplex, in barycentric coordinates
         center = 1 / (dim + 1)
-        points = center + (basis.lagrange_nodes() - center) / np.sqrt(dim + 2)
+        points = center + (basis.lagrange_points() - center) / np.sqrt(dim + 2)
 
         # Their coordinates in each cell, ordered as the dofs, with the cells running
         # faster, and the values of f there, (num points, num_cells). With optimize,
@@ -716,7 +722,7 @@ class PwPolynomials(pg.Discretization):
         values = self.eval_func_at_coords(func, coords.reshape((3, -1)))
         values = values.reshape((-1, sd.num_cells))
 
-        # From the values at the points to the ones at the nodes
+        # From the values at the points to the ones at the Lagrange points
         local = np.linalg.inv(basis.eval_lagrange(points))
         return (local @ values).ravel()
 

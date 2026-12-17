@@ -66,7 +66,7 @@ The local basis is the Lagrange basis of degree $k$, giving $\binom{d+k}{k}$ DOF
 
 $$N_\text{dof} = \binom{d+k}{k}\,N_\text{cells}$$
 
-**DOF meaning.** For $k \geq 1$, each DOF is the function value at a node $\lambda = \alpha / k$ of the cell, in barycentric coordinates, with $\alpha \in \mathbb{N}^{d+1}$ and $|\alpha| = k$: first the vertices, then the nodes on the edges, on the faces, and in the interior, so that the orders 1 and 2 are the ones above. For $k = 0$ the DOF is the integral over the cell. The local operators are computed in the Bernstein basis of `BernsteinBasis` and changed to the Lagrange one.
+**DOF meaning.** For $k \geq 1$, each DOF is the function value at a point $\lambda = \alpha / k$ of the cell, in barycentric coordinates, with $\alpha \in \mathbb{N}^{d+1}$ and $|\alpha| = k$: first the vertices, then the points on the edges, on the faces, and in the interior, so that the orders 1 and 2 are the ones above. For $k = 0$ the DOF is the integral over the cell. The local operators are computed in the Bernstein basis of `BernsteinBasis` and changed to the Lagrange one.
 
 **DOF ordering.** Cell index varies fastest: the $i$-th local basis function of cell $c$ has global index $i \cdot N_\text{cells} + c$.
 

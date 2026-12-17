@@ -18,7 +18,7 @@ def random_points(dim: int, num: int = 7) -> np.ndarray:
 
 
 def test_partition_of_unity(basis):
-    values = basis.eval(random_points(basis.dim))
+    values = basis.eval_at_pts(random_points(basis.dim))
     assert np.allclose(values.sum(axis=1), 1)
 
 
@@ -33,14 +33,14 @@ def test_change_of_basis(basis):
 
 
 def test_eval_lagrange(basis):
-    # Each Lagrange basis function is one at its node and zero at the other ones
-    values = basis.eval_lagrange(basis.lagrange_nodes())
+    # Each Lagrange basis function is one at its point and zero at the other ones
+    values = basis.eval_lagrange(basis.lagrange_points())
     assert np.allclose(values, np.eye(len(basis.multi_indices)))
 
 
 def test_mass(basis):
     # The integral of the partition of unity is the measure of the simplex
-    assert np.isclose(basis.mass(basis).sum(), 1)
+    assert np.isclose(basis.assemble_mass_matrix().sum(), 1)
 
 
 def test_derivatives(basis):
@@ -49,7 +49,7 @@ def test_derivatives(basis):
     # (sum_i lambda_i)^k, with all the coefficients equal to one, has the
     # derivatives k (sum_i lambda_i)^(k - 1)
     ones = np.ones(len(basis.multi_indices))
-    for der in basis.derivatives():
+    for der in basis.assemble_partial_derivatives():
         assert np.allclose(der @ ones, basis.order)
 
 
@@ -59,8 +59,8 @@ def test_l2_projection(basis):
     # The polynomials of the order k - 1, written in this basis, are projected onto
     # themselves
     low = pg.BernsteinBasis(basis.dim, basis.order - 1)
-    low_in_basis = basis.to_bernstein() @ low.eval(basis.lagrange_nodes())
-    projection = basis.l2_projection(low) @ low_in_basis
+    low_in_basis = basis.to_bernstein() @ low.eval_at_pts(basis.lagrange_points())
+    projection = basis.assemble_l2_projection(low) @ low_in_basis
     assert np.allclose(projection, np.eye(len(low.multi_indices)))
 
 

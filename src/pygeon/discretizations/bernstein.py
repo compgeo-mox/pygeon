@@ -19,7 +19,7 @@ class BernsteinBasis:
     coordinates are again Bernstein polynomials, see Kirby (2011) and Ainsworth,
     Andriamaro, and Davydov (2011).
 
-    The Lagrange basis on the nodes :math:`\alpha / k`, of the same multi-indices, is
+    The Lagrange basis of the points :math:`\alpha / k`, of the same multi-indices, is
     related to them by the Bernstein--Vandermonde matrix, so that the operators of the
     Lagrange basis follow from the ones of the Bernstein basis, e.g. the mass matrix
     :math:`V^{-\top} M V^{-1}`. The matrices are small, so that they are computed
@@ -41,19 +41,19 @@ class BernsteinBasis:
     def compute_multi_indices(self) -> np.ndarray:
         r"""
         The multi-indices :math:`\alpha \in \mathbb{N}^{d + 1}` with
-        :math:`|\alpha| = k`, ordered by the subsimplex that contains the node
+        :math:`|\alpha| = k`, ordered by the subsimplex that contains the point
         :math:`\alpha / k`, i.e. the vertices with :math:`\alpha_i > 0`: first by its
         dimension (vertices, edges, faces, interior), then by its vertices in
         lexicographic order, and within the subsimplex by :math:`\alpha` in decreasing
-        lexicographic order, from the node closest to its vertex of lowest index.
+        lexicographic order, from the point closest to its vertex of lowest index.
 
         Returns:
             np.ndarray: The multi-indices, one per row.
 
         Example:
             On a triangle, the order 1 gives the vertices, and the order 2 the
-            vertices and then the midpoints of the edges. Each row is a node
-            :math:`\lambda = \alpha / k`, i.e. the point
+            vertices and then the midpoints of the edges. Each row gives the
+            point :math:`\lambda = \alpha / k`, with the coordinates
             :math:`\sum_i (\alpha_i / k) \, x_i`, and the Bernstein polynomial
             :math:`B^k_\alpha`: for the order 2, :math:`\lambda_0^2` at the vertex
             :math:`x_0` for [2, 0, 0], and :math:`2 \lambda_0 \lambda_1` at the
@@ -90,9 +90,10 @@ class BernsteinBasis:
 
         return np.array(alphas)
 
-    def lagrange_nodes(self) -> np.ndarray:
+    def lagrange_points(self) -> np.ndarray:
         r"""
-        The nodes of the Lagrange basis in barycentric coordinates, one per row,
+        The points of the Lagrange degrees of freedom in barycentric coordinates, one
+        per row,
 
         .. math::
 
@@ -101,13 +102,13 @@ class BernsteinBasis:
         and the barycenter :math:`\lambda_i = 1 / (d + 1)` for k = 0.
 
         Returns:
-            np.ndarray: The nodes.
+            np.ndarray: The points.
         """
         if self.order == 0:
             return np.full((1, self.dim + 1), 1 / (self.dim + 1))
         return self.multi_indices / self.order
 
-    def multinomial(self) -> np.ndarray:
+    def multinomial_coeffs(self) -> np.ndarray:
         r"""
         The multinomial coefficients of the multi-indices,
 
@@ -121,7 +122,7 @@ class BernsteinBasis:
         alpha_factorials = np.prod(factorials(self.multi_indices), axis=1)
         return factorial(self.order) / alpha_factorials
 
-    def eval(self, points: np.ndarray) -> np.ndarray:
+    def eval_at_pts(self, points: np.ndarray) -> np.ndarray:
         r"""
         Evaluates the Bernstein polynomials at the points given in barycentric
         coordinates,
@@ -142,24 +143,24 @@ class BernsteinBasis:
         # The powers lambda_i^alpha_i of each point (rows) for each multi-index
         # (columns), multiplied over the barycentric coordinates
         powers = points[:, None, :] ** alphas
-        return self.multinomial() * np.prod(powers, axis=2)
+        return self.multinomial_coeffs() * np.prod(powers, axis=2)
 
     def to_lagrange(self) -> np.ndarray:
         r"""
         The Bernstein--Vandermonde matrix, of the values of the Bernstein polynomials
-        at the nodes of the Lagrange basis,
+        at the Lagrange points,
 
         .. math::
 
             V_{\beta \alpha} = B^k_\alpha(\lambda_\beta):
 
         it maps the Bernstein coefficients :math:`c` of a polynomial to its values
-        :math:`u = V c` at the nodes, i.e. its Lagrange coefficients.
+        :math:`u = V c` at these points, i.e. its Lagrange coefficients.
 
         Returns:
-            np.ndarray: The matrix, one row per node and one column per polynomial.
+            np.ndarray: The matrix, one row per point and one column per polynomial.
         """
-        return self.eval(self.lagrange_nodes())
+        return self.eval_at_pts(self.lagrange_points())
 
     def to_bernstein(self) -> np.ndarray:
         r"""
@@ -174,7 +175,7 @@ class BernsteinBasis:
 
     def eval_lagrange(self, points: np.ndarray) -> np.ndarray:
         r"""
-        Evaluates the Lagrange basis, of the nodes of :meth:`lagrange_nodes`, at the
+        Evaluates the Lagrange basis, of the points of :meth:`lagrange_points`, at the
         points given in barycentric coordinates, through the Bernstein coefficients
         of its polynomials,
 
@@ -190,9 +191,9 @@ class BernsteinBasis:
             np.ndarray: The values, one row per point and one column per polynomial
             of the Lagrange basis.
         """
-        return self.eval(points) @ self.to_bernstein()
+        return self.eval_at_pts(points) @ self.to_bernstein()
 
-    def mass(self, other: "BernsteinBasis") -> np.ndarray:
+    def assemble_inner_product(self, other: "BernsteinBasis") -> np.ndarray:
         r"""
         The inner products of the polynomials of this basis, of order m (rows), with
         the ones of other, of order n (columns), on a d-simplex S with measure 1. The
@@ -222,9 +223,20 @@ class BernsteinBasis:
         integrals = np.prod(factorials(sums), axis=2) * factorial(self.dim)
         integrals /= factorial(self.dim + self.order + other.order)
 
-        return np.outer(self.multinomial(), other.multinomial()) * integrals
+        coeffs = np.outer(self.multinomial_coeffs(), other.multinomial_coeffs())
+        return coeffs * integrals
 
-    def l2_projection(self, other: "BernsteinBasis") -> np.ndarray:
+    def assemble_mass_matrix(self) -> np.ndarray:
+        """
+        The mass matrix of this basis on a simplex with measure 1, i.e. the inner
+        product of :meth:`assemble_inner_product` with itself.
+
+        Returns:
+            np.ndarray: The matrix.
+        """
+        return self.assemble_inner_product(self)
+
+    def assemble_l2_projection(self, other: "BernsteinBasis") -> np.ndarray:
         r"""
         The L2 projection of the polynomials of this basis onto the span of other, in
         the Bernstein coefficients: the projection p of u solves
@@ -235,8 +247,8 @@ class BernsteinBasis:
             M_{oo} c_p = M_{os} c_u,
 
         with the mass matrices :math:`M_{oo}` of other and :math:`M_{os}` between
-        other and this basis, see :meth:`mass`. Both scale with the measure of the
-        simplex, so that the projection is the same on every simplex.
+        other and this basis, see :meth:`assemble_inner_product`. Both scale with the
+        measure of the simplex, so that the projection is the same on every simplex.
 
         Args:
             other (BernsteinBasis): The basis of the projection, of the same
@@ -246,12 +258,15 @@ class BernsteinBasis:
             np.ndarray: The matrix from the Bernstein coefficients of this basis to
             the ones of other.
         """
-        return np.linalg.solve(other.mass(other), other.mass(self))
+        return np.linalg.solve(
+            other.assemble_mass_matrix(), other.assemble_inner_product(self)
+        )
 
-    def derivatives(self) -> list[np.ndarray]:
+    def assemble_partial_derivatives(self) -> list[np.ndarray]:
         r"""
-        The derivatives in the barycentric coordinates :math:`\lambda_i`, regarded as
-        independent variables, from this basis to the one of order k - 1:
+        The partial derivatives with respect to the barycentric coordinates
+        :math:`\lambda_i`, regarded as independent variables, from this basis to the
+        one of order k - 1:
         :math:`\partial_{\lambda_i} B^k_{\beta + e_i} = k B^{k-1}_\beta`, and zero
         for the polynomials with :math:`\alpha_i = 0`, i.e. the matrices
 
