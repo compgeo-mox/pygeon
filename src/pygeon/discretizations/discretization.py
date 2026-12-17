@@ -25,9 +25,7 @@ class Discretization(abc.ABC):
 
     defined_on_dim: np.ndarray = np.array([False, True, True, True])
     """
-    Whether the discretization is defined on the grids of dimension 0, 1, 2 and 3, for
-    its dofs, mass and differential matrices, interpolation and evaluation at the cell
-    centers. Some methods may support fewer dimensions.
+    Whether the discretization is defined on the grids of dimension 0, 1, 2 and 3
     """
 
     def __init__(self, keyword: str = pg.UNITARY_DATA) -> None:
