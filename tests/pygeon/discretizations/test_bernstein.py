@@ -60,7 +60,7 @@ def test_l2_projection(basis):
     # themselves
     low = pg.BernsteinBasis(basis.dim, basis.order - 1)
     low_in_basis = basis.to_bernstein() @ low.eval_at_pts(basis.lagrange_points())
-    projection = basis.assemble_l2_projection(low) @ low_in_basis
+    projection = low.assemble_l2_projection(basis) @ low_in_basis
     assert np.allclose(projection, np.eye(len(low.multi_indices)))
 
 

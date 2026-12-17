@@ -195,22 +195,24 @@ class BernsteinBasis:
 
     def assemble_inner_product(self, other: "BernsteinBasis") -> np.ndarray:
         r"""
-        The inner products of the polynomials of this basis, of order m (rows), with
-        the ones of other, of order n (columns), on a d-simplex S with measure 1. The
-        product of two Bernstein polynomials is a monomial,
-        :math:`B^n_\beta B^m_\alpha = m! / \alpha! \, n! / \beta! \,
+        The inner products on a d-simplex S with measure 1, with the test functions
+        :math:`B^m_\alpha` of this basis, of order m, in the rows and the trial
+        functions :math:`B^n_\beta` of other, of order n, in the columns. The product
+        of two Bernstein polynomials is a monomial,
+        :math:`B^m_\alpha B^n_\beta = m! / \alpha! \, n! / \beta! \,
         \lambda^{\alpha + \beta}`, with the exact integral
         :math:`\int_S \lambda^\gamma = d! \, \gamma! / (d + |\gamma|)!` of Vermolen
         and Segal (2018), which gives
 
         .. math::
 
-            M_{\alpha \beta} = (B^n_\beta, B^m_\alpha)_S
+            M_{\alpha \beta} = \int_S B^m_\alpha B^n_\beta
             = \frac{m! \, n!}{\alpha! \, \beta!}
             \frac{d! \, (\alpha + \beta)!}{(d + m + n)!}.
 
         Args:
-            other (BernsteinBasis): The basis of the columns, of the same dimension.
+            other (BernsteinBasis): The basis of the trial functions, of the same
+                dimension.
 
         Returns:
             np.ndarray: The matrix.
@@ -238,28 +240,29 @@ class BernsteinBasis:
 
     def assemble_l2_projection(self, other: "BernsteinBasis") -> np.ndarray:
         r"""
-        The L2 projection of the polynomials of this basis onto the span of other, in
+        The L2 projection of the polynomials of other onto the span of this basis, in
         the Bernstein coefficients: the projection p of u solves
-        :math:`(p, q)_S = (u, q)_S` for all q in the span of other, i.e.
+        :math:`(p, q)_S = (u, q)_S` for all q in the span of this basis, i.e.
 
         .. math::
 
-            M_{oo} c_p = M_{os} c_u,
+            M_{ss} c_p = M_{so} c_u,
 
-        with the mass matrices :math:`M_{oo}` of other and :math:`M_{os}` between
-        other and this basis, see :meth:`assemble_inner_product`. Both scale with the
-        measure of the simplex, so that the projection is the same on every simplex.
+        with the mass matrix :math:`M_{ss}` of this basis and the inner products
+        :math:`M_{so}` between this basis and other, see
+        :meth:`assemble_inner_product`. Both scale with the measure of the simplex, so
+        that the projection is the same on every simplex.
 
         Args:
-            other (BernsteinBasis): The basis of the projection, of the same
-                dimension.
+            other (BernsteinBasis): The basis of the polynomials to project, of the
+                same dimension.
 
         Returns:
-            np.ndarray: The matrix from the Bernstein coefficients of this basis to
-            the ones of other.
+            np.ndarray: The matrix from the Bernstein coefficients of other to the
+            ones of this basis.
         """
         return np.linalg.solve(
-            other.assemble_mass_matrix(), other.assemble_inner_product(self)
+            self.assemble_mass_matrix(), self.assemble_inner_product(other)
         )
 
     def assemble_partial_derivatives(self) -> list[np.ndarray]:

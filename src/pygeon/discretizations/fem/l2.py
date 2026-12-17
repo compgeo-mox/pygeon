@@ -565,8 +565,8 @@ class PwPolynomials(pg.Discretization):
 
         In the Bernstein bases, the projection :math:`p = \Pi u` of order k - 1 is
         the solution of :math:`(p, q)_K = (u, q)_K` for all q of order k - 1, i.e. of
-        :math:`M^B_{k-1,k-1} c_p = M^B_{k-1,k} c_u`, with :math:`M^B_{m,n}` the mass
-        matrix between the Bernstein bases of the orders m and n, see
+        :math:`M^B_{k-1,k-1} c_p = M^B_{k-1,k} c_u`, with :math:`M^B_{m,n}` the
+        inner products between the Bernstein bases of the orders m and n, see
         :meth:`pg.BernsteinBasis.assemble_inner_product` and
         :meth:`pg.BernsteinBasis.assemble_l2_projection`.
         The factor :math:`|K|` cancels out, so that the local matrix is the same on
@@ -593,7 +593,7 @@ class PwPolynomials(pg.Discretization):
         # Bernstein coefficients of order k, the L2 projection onto the Bernstein
         # basis of order k - 1, and back to the Lagrange coefficients of order k - 1
         basis, low = pg.BernsteinBasis(dim, k), pg.BernsteinBasis(dim, k - 1)
-        projection = basis.assemble_l2_projection(low)
+        projection = low.assemble_l2_projection(basis)
         local = low.to_lagrange() @ projection @ basis.to_bernstein()
 
         # From the degrees of freedom of the order k to the ones of the order k - 1
