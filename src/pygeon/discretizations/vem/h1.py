@@ -1,6 +1,6 @@
 """Module for the virtual element discretizations of the H1 space."""
 
-from typing import Type
+from typing import Tuple, Type
 
 import numpy as np
 import scipy.sparse as sps
@@ -62,10 +62,9 @@ class VLagrange1(pg.VDiscretization, pg.Lagrange1):
         avg_coords = np.add.reduceat(coords, cell_nodes.indptr[:-1], axis=1)
         avg_coords /= np.diff(cell_nodes.indptr)
 
-        # Evaluate the average value of the monomials {(x - c)/d, (y - c)/d, (z - c)/d}
-        # and insert the constants at the top.
-        vals = sd.rotation_matrix @ (avg_coords - sd.cell_centers) / sd.cell_diameters()
-        vals = np.vstack([np.ones(vals.shape[1]), vals])
+        # Evaluate the average value of the monomials
+        # {1, (x - c)/d, (y - c)/d, (z - c)/d}.
+        vals = pg.PwMLinears().eval_at_coords(sd, avg_coords, np.arange(sd.num_cells))
 
         # Compute the averaging operator and pad it with zeros so it can be added to
         # G_tilde
@@ -168,13 +167,8 @@ class VLagrange1(pg.VDiscretization, pg.Lagrange1):
         cell_nodes = sd.cell_nodes()
         nodes, cells, _ = sps.find(cell_nodes)
 
-        # Evaluate the monomials and insert the constants.
-        vals = (
-            sd.rotation_matrix
-            @ (sd.nodes[:, nodes] - sd.cell_centers[:, cells])
-            / sd.cell_diameters()[cells]
-        )
-        vals = np.vstack((np.ones(vals.shape[1]), vals))
+        # Evaluate the monomials
+        vals = pg.PwMLinears().eval_at_coords(sd, sd.nodes[:, nodes], cells)
 
         # Assemble
         D = sps.hstack(
@@ -183,37 +177,24 @@ class VLagrange1(pg.VDiscretization, pg.Lagrange1):
 
         return D
 
-    def assemble_stabilization(
-        self, sd: pg.Grid, cell_weights: np.ndarray
-    ) -> sps.csc_array:
+    def assemble_global_to_local_dofs(
+        self, sd: pg.Grid
+    ) -> Tuple[sps.csc_array, np.ndarray]:
         """
-        Returns the stabilization term :math:`S` that measures the discrepancy between
-        the basis function and its projection onto the monomials. This is computed by
-        evaluating the original degrees of freedom for the monomial projections.
+        Returns the map from the degrees of freedom to the local ones of each cell, i.e.
+        from the nodes to the cell-node pairs.
 
         Args:
             sd (pg.Grid): The grid.
-            cell_weights (np.ndarray): The scaling of the stabilization on each cell.
 
         Returns:
-            sps.csc_array: The stabilization matrix S.
+            Tuple[sps.csc_array, np.ndarray]: The map, with a row for each cell-node
+            pair, and the cell of each pair.
         """
-
-        D = self.assemble_dofs_of_monomials(sd)
-        proj = self.proj_to_PwPolynomials(sd)
-
-        Pi = D @ proj
-
-        cell_nodes = sd.cell_nodes()
-        nodes, cells, _ = sps.find(cell_nodes)
-
-        # The identity tensor maps the value from the node to the relevant cell-node
-        # pairs. These can be compared with the output from Pi.
+        nodes, cells, _ = sps.find(sd.cell_nodes())
         Id = sps.csc_array((np.ones_like(nodes), (np.arange(nodes.size), nodes)))
 
-        S = (Id - Pi).T @ sps.diags_array(cell_weights[cells]) @ (Id - Pi)
-
-        return S.tocsc()
+        return Id, cells
 
     def assemble_stiff_matrix(
         self, sd: pg.Grid, data: dict | None = None
@@ -229,19 +210,11 @@ class VLagrange1(pg.VDiscretization, pg.Lagrange1):
         Returns:
             sps.csc_array: The stiffness matrix obtained from the discretization.
         """
-        # The stabilization is scaled with the mean eigenvalue of the tensor on the
-        # tangent space of the grid, times the weight
-        tensor = pg.get_cell_data(
-            sd, data, self.keyword, pg.SECOND_ORDER_TENSOR, pg.MATRIX
-        )
-        weight = pg.get_cell_data(sd, data, self.keyword, pg.WEIGHT)
-        R = sd.rotation_matrix
-        trace = np.einsum("ij,jkc,ik->c", R, tensor.values, R) / sd.dim
+        scaling = sd.cell_diameters() ** (sd.dim - 2)
+        cell_weights = self.compute_mean_weight(sd, data) * scaling
 
         A = self.assemble_broken_grad_grad_matrix(sd, data)
-        A += self.assemble_stabilization(
-            sd, cell_weights=weight * trace * sd.cell_diameters() ** (sd.dim - 2)
-        )
+        A += self.assemble_stabilization(sd, cell_weights=cell_weights)
 
         return A
 
@@ -258,18 +231,13 @@ class VLagrange1(pg.VDiscretization, pg.Lagrange1):
         Returns:
             sps.csc_array: The sparse mass matrix obtained from the discretization.
         """
-        match sd.dim:
-            case 1 | 2 | 3:
-                weight = pg.get_cell_data(sd, data, self.keyword, pg.WEIGHT)
 
-                M = super().assemble_mass_matrix(sd, data)
-                M += self.assemble_stabilization(
-                    sd, cell_weights=weight * sd.cell_volumes
-                )
-                return M
-            case 0:
-                # A point grid has no nodes, so no degrees of freedom
-                return sps.csc_array((0, 0))
+        weight = pg.get_cell_data(sd, data, self.keyword, pg.WEIGHT)
+
+        M = super().assemble_mass_matrix(sd, data)
+        M += self.assemble_stabilization(sd, cell_weights=weight * sd.cell_volumes)
+
+        return M
 
     def assemble_lumped_matrix(
         self, sd: pg.Grid, data: dict | None = None

@@ -171,3 +171,8 @@ def assemble_B_cosserat(mdg):
     asym = M @ vec_rt0.assemble_asym_matrix(sd, True)
 
     return sps.block_array([[-div, None], [-asym, -div]]).tocsc()
+
+
+def test_cosserat_error_in_2d(unit_sd_2d):
+    with pytest.raises(NotImplementedError):
+        pg.SpanningTreeCosserat(pg.as_mdg(unit_sd_2d))

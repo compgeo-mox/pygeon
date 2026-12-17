@@ -1,6 +1,7 @@
 """Module contains general tests for all discretizations."""
 
 import numpy as np
+import porepy as pp
 import pytest
 
 import pygeon as pg
@@ -150,9 +151,41 @@ def test_get_broken_grad_discr(discr_class, known):
 
 
 @pytest.mark.parametrize(
-    "method", ["assemble_lumped_matrix", "proj_to_higher_PwPolynomials"]
+    "method",
+    [
+        "assemble_lumped_matrix",
+        "proj_to_higher_PwPolynomials",
+        "assemble_dofs_of_monomials",
+        "assemble_global_to_local_dofs",
+    ],
 )
 def test_virtual_methods_not_implemented(method, unit_poly_sd):
     discr = pg.PwMLinears()
     with pytest.raises(NotImplementedError, match="PwMLinears"):
         getattr(discr, method)(unit_poly_sd)
+
+
+def test_compute_mean_weight_of_tensor(unit_poly_sd):
+    # The value in the direction normal to the grid is not taken into account
+    K = np.array([[3, 1, 0], [1, 2, 0], [0, 0, 100]])
+    tensor = pg.constant_tensor(unit_poly_sd.num_cells, K)
+    data = pp.initialize_data({}, "test", {pg.SECOND_ORDER_TENSOR: tensor})
+
+    mean_weight = pg.VRT0("test").compute_mean_weight(unit_poly_sd, data)
+    assert np.allclose(mean_weight, 2.5), f"Weights {mean_weight} != 2.5"
+
+
+def test_compute_mean_weight_of_scalar(unit_poly_sd):
+    weight = 1 + unit_poly_sd.cell_centers[0]
+    data = pp.initialize_data({}, "test", {pg.WEIGHT: weight})
+
+    mean_weight = pg.VRT0("test").compute_mean_weight(unit_poly_sd, data)
+    assert np.allclose(mean_weight, weight), f"Weights {mean_weight} != {weight}"
+
+
+def test_broken_directional_derivative_of_matrix_valued(unit_sd_2d):
+    vector_field = np.ones((pg.AMBIENT_DIM, unit_sd_2d.num_cells))
+    with pytest.raises(NotImplementedError):
+        pg.MatPwLinears().assemble_broken_directional_derivative(
+            unit_sd_2d, vector_field
+        )
