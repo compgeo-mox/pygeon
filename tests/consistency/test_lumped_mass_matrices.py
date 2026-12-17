@@ -7,7 +7,8 @@ import pygeon as pg
 
 
 def test_lumped_consistency(discr, unit_sd, no_lumped):
-    # The lumped and the full mass matrix give the same integrals of the constants
+    # The lumped and the full mass matrix give the same product of a constant with each
+    # basis function, and so with any function of the space, e.g. a linear one
     if isinstance(discr, no_lumped):
         pytest.skip(f"{type(discr).__name__} has no lumped matrix")
     if isinstance(discr, (pg.RT0, pg.VecRT0, pg.VecVRT0, pg.NedelecR0)):

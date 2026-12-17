@@ -1,4 +1,4 @@
-"""Module contains the consistency tests of the dimensions of the discretizations."""
+"""Module contains the tests of the shapes of the matrices on the defined dimensions."""
 
 import numpy as np
 import pytest
