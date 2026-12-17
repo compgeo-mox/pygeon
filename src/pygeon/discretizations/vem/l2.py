@@ -41,6 +41,78 @@ class PwMLinears(pg.VDiscretization, pg.PwLinears):
     \subset L^2(\Omega)`, for a polytopal grid :math:`\Omega \subset \mathbb{R}^d`.
     """
 
+    def eval_at_coords(
+        self, sd: pg.Grid, coords: np.ndarray, cells: np.ndarray
+    ) -> np.ndarray:
+        r"""
+        Evaluates the monomials of a cell at each of the given points, that is 1 and the
+        components of :math:`(x - c) / d`, with :math:`c` the center and :math:`d` the
+        diameter of the cell.
+
+        Args:
+            sd (pg.Grid): The grid.
+            coords (np.ndarray): The coordinates of the points, of shape
+                (3, num_points).
+            cells (np.ndarray): The index of the cell for each point.
+
+        Returns:
+            np.ndarray: The values, with a row for each monomial and a column for each
+            point.
+        """
+        linears = sd.rotation_matrix @ (coords - sd.cell_centers[:, cells])
+        linears /= sd.cell_diameters()[cells]
+
+        return np.vstack((np.ones(cells.size), linears))
+
+    def compute_monomial_products(self, sd: pg.Grid) -> np.ndarray:
+        """
+        Computes the integral of the product of each pair of monomials on each cell.
+
+        Args:
+            sd (pg.Grid): The grid.
+
+        Returns:
+            np.ndarray: The integrals, of shape (num_monomials, num_monomials,
+            num_cells).
+        """
+        (cells, faces, ridges), sub_volumes = sd.compute_simplicial_subgrid()
+
+        # We make an array of the values of the monomials in all the nodes of the
+        # subsimplices. vals is of shape:
+        # (n_nodes_per_subsimplex, n_monomials_per_cell, n_subsimplices)
+        vals = np.zeros((sd.dim + 1, self.ndof_per_element(sd.dim), faces.size))
+
+        # The first node is the cell center
+        vals[0] = self.eval_at_coords(sd, sd.cell_centers[:, cells], cells)
+
+        # The second node is the face center
+        vals[1] = self.eval_at_coords(sd, sd.face_centers[:, faces], cells)
+
+        # In 2D and 3D, we also evaluate the monomials on the nodes of the ridge
+        match sd.dim:
+            case 2:
+                # The ridge is the node
+                vals[2] = self.eval_at_coords(sd, sd.nodes[:, ridges], cells)
+            case 3:
+                # The ridge has two nodes
+                for i in range(2):
+                    node_i = sd.ridge_peaks.indices[sd.ridge_peaks.indptr[ridges] + i]
+                    vals[2 + i] = self.eval_at_coords(sd, sd.nodes[:, node_i], cells)
+
+        # Get the local mass matrix from the piecewise linears
+        M_loc = pg.PwLinears().assemble_local_mass(sd.dim)
+
+        # Integrate over each subsimplex
+        sub_prods = np.einsum("iac,ij,jbc->abc", vals, M_loc, vals)
+        sub_prods *= sub_volumes
+
+        # Sum the resulting matrices for each cell
+        products = np.zeros((*sub_prods.shape[:-1], sd.num_cells))
+        indices = cast(Any, (slice(None), slice(None), cells))  # For mypy
+        np.add.at(products, indices, sub_prods)
+
+        return products
+
     def assemble_mass_matrix(
         self, sd: pg.Grid, data: dict | None = None
     ) -> sps.csc_array:
@@ -55,53 +127,9 @@ class PwMLinears(pg.VDiscretization, pg.PwLinears):
         Returns:
             sps.csc_array: The mass matrix, of shape (ndof, ndof).
         """
+        # Scale the local mass matrix of each cell with the weight
         weight = pg.get_cell_data(sd, data, self.keyword, pg.WEIGHT)
-        diams = sd.cell_diameters()
-
-        (cells, faces, ridges), sub_volumes = sd.compute_simplicial_subgrid()
-
-        # We make an array of the values of the monomials in all the nodes of the
-        # subsimplices. vals is of shape:
-        # (n_nodes_per_subsimplex, n_monomials_per_cell, n_subsimplices)
-        vals = np.zeros((sd.dim + 1, self.ndof_per_element(sd.dim), faces.size))
-
-        # The constants are one on every subsimplex node
-        vals[:, 0, :] = 1
-
-        # The linears:
-        def eval_lin_monomials(x: np.ndarray) -> np.ndarray:
-            """
-            Helper function to evaluate the linear monomials for given coordinates x,
-            assumed to have shape (3, cells.size)
-            """
-            return sd.rotation_matrix @ (x - sd.cell_centers[:, cells]) / diams[cells]
-
-        # The linear monomials on the face centers
-        vals[1, 1:, :] = eval_lin_monomials(sd.face_centers[:, faces])
-
-        # In 2D and 3D, we also evaluate the linears on the nodes of the ridge
-        match sd.dim:
-            case 2:
-                # The ridge is the node
-                vals[2, 1:, :] = eval_lin_monomials(sd.nodes[:, ridges])
-            case 3:
-                # The ridge has two nodes
-                for i in range(2):
-                    node_i = sd.ridge_peaks.indices[sd.ridge_peaks.indptr[ridges] + i]
-                    vals[2 + i, 1:, :] = eval_lin_monomials(sd.nodes[:, node_i])
-
-        # Get the local mass matrix from the piecewise linears
-        M_loc = pg.PwLinears().assemble_local_mass(sd.dim)
-
-        # Integrate over each subsimplex
-        sub_prods = np.einsum("iac,ij,jbc->abc", vals, M_loc, vals)
-        sub_prods *= sub_volumes
-
-        # Sum the resulting matrices for each cell and scale with the weight
-        data_IJ = np.zeros((*sub_prods.shape[:-1], sd.num_cells))
-        indices = cast(Any, (slice(None), slice(None), cells))  # For mypy
-        np.add.at(data_IJ, indices, sub_prods)
-        data_IJ *= weight
+        data_IJ = self.compute_monomial_products(sd) * weight
 
         # Index lists for the degrees of freedom per element
         rows_I = np.tile(np.arange(self.ndof(sd)), sd.dim + 1).reshape(data_IJ.shape)
