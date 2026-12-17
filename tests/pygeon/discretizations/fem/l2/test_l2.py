@@ -51,10 +51,8 @@ def test_assemble_nat_bc(discr, unit_sd_2d):
 
 
 def test_proj_to_higherPwPolynomials(discr, unit_sd):
-    if discr.poly_order > 1:
-        with pytest.raises(NotImplementedError):
-            discr.proj_to_higher_PwPolynomials(unit_sd)
-        return
+    if discr.poly_order == 2:
+        pytest.skip("No class of order 3, see test_pwpolynomials_order_k.py")
 
     proj = discr.proj_to_higher_PwPolynomials(unit_sd)
     mass = discr.assemble_mass_matrix(unit_sd)

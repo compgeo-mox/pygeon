@@ -67,6 +67,16 @@ def test_assemble_mass_matrix(discr, ref_sd):
 
     assert matrix_equals(M.todense(), M_known)
 
+    # The zero entries are not stored, e.g. the round-off of the change of basis
+    num_nonzeros = np.count_nonzero(M_known)
+    assert M.nnz == num_nonzeros, f"{M.nnz} stored entries, {num_nonzeros} nonzero"
+
+
+def test_get_vertex_dof_lookup_array(discr, ref_sd):
+    # On a single cell, the vertex i has the dof i, followed by the dofs of the edges
+    vertex_dofs = discr.get_vertex_dof_lookup_array(ref_sd).toarray().ravel()
+    assert np.array_equal(vertex_dofs, np.arange(ref_sd.dim + 1)), vertex_dofs
+
 
 def test_source(discr, unit_sd_2d):
     func = lambda _: 2
@@ -85,3 +95,7 @@ def test_broken_grad(discr, unit_sd):
     grad = discr.assemble_broken_grad_matrix(unit_sd)
 
     assert np.allclose(grad @ interp, grad_interp)
+
+    # No round-off entries are stored where the gradients cancel
+    smallest, largest = np.abs(grad.data).min(), np.abs(grad.data).max()
+    assert smallest > 1e-10 * largest, f"stored entries from {smallest} to {largest}"
