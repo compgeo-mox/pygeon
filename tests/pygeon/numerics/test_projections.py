@@ -24,14 +24,16 @@ def test_eval_at_cc_pwconstants(mdg: pg.MixedDimensionalGrid):
     assert np.allclose(P.data, known)
 
 
-@pytest.mark.parametrize("discr_class", [pg.RT0, pg.VecLagrange1])
+@pytest.mark.parametrize("discr_class", [pg.Lagrange1, pg.RT0, pg.VecLagrange1])
 def test_eval_with_empty_blocks(discr_class, mdg):
     # The spaces without dofs on the intersection points of the fractures give empty
-    # blocks there, with a row for each component at the cell of the point
+    # blocks there, with a row for each component at the cell of the point. That cell
+    # has no nodes: errstate turns a division by their number into an error
     discr = discr_class("test")
-    P = pg.eval_at_cell_centers(mdg, discr)
+    with np.errstate(divide="raise"):
+        P = pg.eval_at_cell_centers(mdg, discr)
 
-    num_cells = sum(sd.num_cells for sd in mdg.subdomains())
     ndof = sum(discr.ndof(sd) for sd in mdg.subdomains())
-    known_shape = (pg.AMBIENT_DIM**discr.tensor_order * num_cells, ndof)
+    num_rows = pg.AMBIENT_DIM**discr.tensor_order * mdg.num_subdomain_cells()
+    known_shape = (num_rows, ndof)
     assert P.shape == known_shape, f"Shape {P.shape} instead of {known_shape}"
