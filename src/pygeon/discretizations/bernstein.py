@@ -93,7 +93,7 @@ class BernsteinBasis:
     def lagrange_points(self) -> np.ndarray:
         r"""
         The points of the Lagrange degrees of freedom in barycentric coordinates, one
-        per row,
+        per column,
 
         .. math::
 
@@ -105,8 +105,8 @@ class BernsteinBasis:
             np.ndarray: The points.
         """
         if self.order == 0:
-            return np.full((1, self.dim + 1), 1 / (self.dim + 1))
-        return self.multi_indices / self.order
+            return np.full((self.dim + 1, 1), 1 / (self.dim + 1))
+        return self.multi_indices.T / self.order
 
     def multinomial_coeffs(self) -> np.ndarray:
         r"""
@@ -133,8 +133,8 @@ class BernsteinBasis:
             \lambda_i^{\alpha_i}.
 
         Args:
-            points (np.ndarray): The barycentric coordinates of the points, one per
-                row.
+            points (np.ndarray): The barycentric coordinates of the points, one
+                point per column.
 
         Returns:
             np.ndarray: The values, one row per point and one column per polynomial.
@@ -142,7 +142,7 @@ class BernsteinBasis:
         alphas = self.multi_indices
         # The powers lambda_i^alpha_i of each point (rows) for each multi-index
         # (columns), multiplied over the barycentric coordinates
-        powers = points[:, None, :] ** alphas
+        powers = points.T[:, None, :] ** alphas
         return self.multinomial_coeffs() * np.prod(powers, axis=2)
 
     def to_lagrange(self) -> np.ndarray:
@@ -184,8 +184,8 @@ class BernsteinBasis:
             B^k(\lambda) V^{-1}.
 
         Args:
-            points (np.ndarray): The barycentric coordinates of the points, one per
-                row.
+            points (np.ndarray): The barycentric coordinates of the points, one
+                point per column.
 
         Returns:
             np.ndarray: The values, one row per point and one column per polynomial

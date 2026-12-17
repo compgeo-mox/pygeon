@@ -12,9 +12,9 @@ def basis(request: pytest.FixtureRequest) -> pg.BernsteinBasis:
 
 
 def random_points(dim: int, num: int = 7) -> np.ndarray:
-    # Points in barycentric coordinates
-    pts = np.random.default_rng(0).random((num, dim + 1))
-    return pts / pts.sum(axis=1, keepdims=True)
+    # Points in barycentric coordinates, one per column
+    pts = np.random.default_rng(0).random((dim + 1, num))
+    return pts / pts.sum(axis=0)
 
 
 def test_partition_of_unity(basis):

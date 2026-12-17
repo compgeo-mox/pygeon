@@ -531,7 +531,7 @@ class PwPolynomials(pg.Discretization):
 
         Returns:
             tuple[np.ndarray, np.ndarray]: The points in barycentric coordinates, one
-            per row, and their weights.
+            per column, and their weights.
 
         Raises:
             NotImplementedError: The rule is provided only for the orders 0, 1, and 2,
@@ -654,7 +654,7 @@ class PwPolynomials(pg.Discretization):
         """
         k, dim = self.poly_order, sd.dim
         basis = pg.BernsteinBasis(dim, k)
-        barycenter = np.full((1, dim + 1), 1 / (dim + 1))
+        barycenter = np.full((dim + 1, 1), 1 / (dim + 1))
         local = basis.eval_lagrange(barycenter)
 
         return self.assemble_from_local(local, np.ones(sd.num_cells))
@@ -717,7 +717,7 @@ class PwPolynomials(pg.Discretization):
         # einsum computes the products with a matrix product, much faster
         cell_nodes = sd.cell_nodes().indices.reshape((sd.num_cells, dim + 1))
         coords = np.einsum(
-            "pi,xci->xpc", points, sd.nodes[:, cell_nodes], optimize=True
+            "ip,xci->xpc", points, sd.nodes[:, cell_nodes], optimize=True
         )
         values = self.eval_func_at_coords(func, coords.reshape((3, -1)))
         values = values.reshape((-1, sd.num_cells))
@@ -750,9 +750,9 @@ class PwConstants(PwPolynomials):
 
         Returns:
             tuple[np.ndarray, np.ndarray]: The points in barycentric coordinates, one
-            per row, and their weights.
+            per column, and their weights.
         """
-        return np.full((1, dim + 1), 1 / (dim + 1)), np.ones(1)
+        return np.full((dim + 1, 1), 1 / (dim + 1)), np.ones(1)
 
     def assemble_broken_grad_matrix(self, sd: pg.Grid) -> sps.csc_array:
         r"""
@@ -825,7 +825,7 @@ class PwLinears(PwPolynomials):
 
         Returns:
             tuple[np.ndarray, np.ndarray]: The points in barycentric coordinates, one
-            per row, and their weights.
+            per column, and their weights.
         """
         return np.eye(dim + 1), np.full(dim + 1, 1 / (dim + 1))
 
@@ -889,10 +889,10 @@ class PwQuadratics(PwPolynomials):
 
         Returns:
             tuple[np.ndarray, np.ndarray]: The points in barycentric coordinates, one
-            per row, and their weights.
+            per column, and their weights.
         """
-        barycenter = np.full((1, dim + 1), 1 / (dim + 1))
-        points = np.vstack((np.eye(dim + 1), barycenter))
+        barycenter = np.full((dim + 1, 1), 1 / (dim + 1))
+        points = np.hstack((np.eye(dim + 1), barycenter))
         vertex_weight = 1 / ((dim + 1) * (dim + 2))
         weights = np.append(np.full(dim + 1, vertex_weight), (dim + 1) / (dim + 2))
         return points, weights
