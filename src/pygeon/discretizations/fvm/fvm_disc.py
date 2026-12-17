@@ -16,6 +16,9 @@ class FiniteVolumeDiscretization(abc.ABC):
     Abstract class for PyGeoN finite volume discretization methods.
     """
 
+    defined_on_dim: np.ndarray
+    """Whether the discretization is defined on the grids of dimension 0, 1, 2 and 3"""
+
     def __init__(self, keyword: str = pg.UNITARY_DATA) -> None:
         """
         Initialize the FiniteVolumeDiscretization object.

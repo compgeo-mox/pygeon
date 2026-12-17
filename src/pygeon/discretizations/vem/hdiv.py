@@ -187,6 +187,9 @@ class VBDM1(pg.BDM1):
     tensor_order = pg.VECTOR
     """Vector-valued discretization"""
 
+    defined_on_dim = np.array([False, False, True, False])
+    """Defined only on 2D grids"""
+
     def assemble_mass_matrix(
         self, sd: pg.Grid, _data: dict | None = None
     ) -> sps.csc_array:

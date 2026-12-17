@@ -281,6 +281,9 @@ class PwConstants(PwPolynomials):
     poly_order = 0
     """Polynomial degree of the basis functions"""
 
+    defined_on_dim = np.array([True, True, True, True])
+    """Defined also on the point grid"""
+
     def assemble_local_mass(self, _dim: int) -> np.ndarray:
         r"""
         Computes the local mass matrix :math:`(\varphi_i, \varphi_j)` for

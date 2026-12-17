@@ -111,9 +111,8 @@ def test_ndof_per_entity_of_point_grid(ref_sd_0d):
     assert p0.ndof_per_element(0) == 1
     assert p0.ndof(ref_sd_0d) == 1
 
-    # such a grid has neither nodes nor faces, so the other spaces have no dofs
+    # such a grid has no nodes, so Lagrange1 has no dofs
     assert pg.Lagrange1("test").ndof(ref_sd_0d) == 0
-    assert pg.RT0("test").ndof(ref_sd_0d) == 0
 
 
 def test_ndof_per_entity_on_polygonal_cells(unit_poly_sd):

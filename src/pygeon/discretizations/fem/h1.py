@@ -174,12 +174,8 @@ class Lagrange1(Lagrange):
         Returns:
             sps.csc_array: The differential matrix.
         """
-        match sd.dim:
-            case 1 | 2 | 3:
-                # The difference of the values at the two nodes of each edge
-                return sd.edge_nodes.T.tocsc()
-            case 0:
-                return sps.csc_array((0, 0))
+        # The difference of the values at the two nodes of each edge
+        return sd.edge_nodes.T.tocsc()
 
     def proj_to_PwPolynomials(self, sd: pg.Grid) -> sps.csc_array:
         r"""
@@ -212,10 +208,13 @@ class Lagrange1(Lagrange):
         Returns:
             sps.csc_array: The evaluation matrix.
         """
-        eval = sps.csc_array(sd.cell_nodes())
-        num_nodes = sps.diags_array(1.0 / sd.num_cell_nodes())
+        # The mean of the values at the nodes of each cell. Only the stored entries are
+        # divided by the number of nodes, which is zero for the cell of a point grid
+        eval = sps.csc_array(sd.cell_nodes(), dtype=float)
+        num_cell_nodes = sd.num_cell_nodes()
+        eval.data /= np.repeat(num_cell_nodes, num_cell_nodes)
 
-        return (eval @ num_nodes).T.tocsc()
+        return eval.T.tocsc()
 
     def interpolate(
         self, sd: pg.Grid, func: Callable[[np.ndarray], np.ndarray]
@@ -332,9 +331,6 @@ class Lagrange2(Lagrange):
             sps.csc_array: The differential matrix.
         """
         match sd.dim:
-            case 0:
-                # In a point, the differential is the trivial map
-                return sps.csc_array((0, 0))
             case 1:
                 # The degrees of freedom of the range space are nodal evaluations
                 scaling = 1 / sd.cell_volumes
@@ -425,9 +421,6 @@ class Lagrange2(Lagrange):
             midpoints.
         """
         match sd.dim:
-            case 0:
-                # In a point, there are no edges, so we only evaluate at the node
-                edge_coords = np.empty((pg.AMBIENT_DIM, 0))
             case 1:
                 # In 1D, the edge coordinate is the cell center
                 edge_coords = sd.cell_centers
