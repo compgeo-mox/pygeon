@@ -18,7 +18,8 @@ class NedelecR0(pg.Discretization):
     Each degree of freedom is the tangential integral over a mesh edge in 3D.
 
     While intended for three-dimensional grids, the space is generalized to 2D, where it
-    corresponds to a rotated :class:`pg.RT0`.
+    corresponds to a rotated :class:`pg.RT0`, and to 1D, where it corresponds to
+    :class:`pg.PwConstants`.
     """
 
     poly_order = 1
@@ -199,7 +200,8 @@ class NedelecF1(pg.Discretization):
     edge, along the orientation of the edge.
 
     While intended for three-dimensional grids, the space is generalized to 2D, where it
-    corresponds to a rotated :class:`pg.BDM1`.
+    corresponds to a rotated :class:`pg.BDM1`, and to 1D, where it corresponds to
+    :class:`pg.PwLinears`.
     """
 
     poly_order = 1

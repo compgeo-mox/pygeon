@@ -23,6 +23,11 @@ class Discretization(abc.ABC):
     tensor_order: int
     """Tensor order of the basis functions"""
 
+    defined_on_dim: np.ndarray = np.array([False, True, True, True])
+    """
+    Whether the discretization is defined on the grids of dimension 0, 1, 2 and 3
+    """
+
     def __init__(self, keyword: str = pg.UNITARY_DATA) -> None:
         """
         Initialize the Discretization object.

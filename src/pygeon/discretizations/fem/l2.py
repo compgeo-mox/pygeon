@@ -757,6 +757,9 @@ class PwConstants(PwPolynomials):
     poly_order = 0
     """Polynomial degree of the basis functions"""
 
+    defined_on_dim = np.array([True, True, True, True])
+    """Defined also on the point grid"""
+
     def get_lumped_quadrature(self, dim: int) -> tuple[np.ndarray, np.ndarray]:
         """
         Returns the quadrature rule of the lumped mass matrix: the barycenter with

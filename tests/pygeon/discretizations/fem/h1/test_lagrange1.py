@@ -185,6 +185,9 @@ def test_assemble_adv_matrix_default(discr: pg.Lagrange1, ref_sd: pg.Grid):
 
 
 def test_range_discr(discr: pg.Lagrange1):
+    with pytest.raises(NotImplementedError):
+        discr.get_range_discr_class(0)
+
     assert discr.get_range_discr_class(1) is pg.PwConstants
     assert discr.get_range_discr_class(2) is pg.RT0
     assert discr.get_range_discr_class(3) is pg.NedelecR0
