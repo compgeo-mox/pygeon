@@ -72,6 +72,7 @@ def get_PwMonomials(
     ] = {
         (0, pg.SCALAR): pg.PwMConstants,
         (1, pg.SCALAR): pg.PwMLinears,
+        (2, pg.SCALAR): pg.PwMQuadratics,
         (0, pg.VECTOR): pg.VecPwMConstants,
         (1, pg.VECTOR): pg.VecPwMLinears,
         (0, pg.MATRIX): pg.MatPwMConstants,

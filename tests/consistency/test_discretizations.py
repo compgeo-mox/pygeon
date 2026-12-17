@@ -32,7 +32,7 @@ def test_broken_directional_derivative(discr, field, tilted_sd):
     else:
         f = sp.Matrix([directional_derivative(u_i) for u_i in field])
 
-    low = pg.get_PwPolynomials(discr.poly_order - 1, discr.tensor_order)("test")
+    low = discr.get_PwPolynomials(discr.poly_order - 1, discr.tensor_order)("test")
     u_h = discr.interpolate(sd, pg.exact.to_callable(field))
     f_h = low.interpolate(sd, pg.exact.to_callable(f))
     vector_field = np.tile(beta[:, None], sd.num_cells)
@@ -55,9 +55,6 @@ def test_cochain_property(discr, unit_sd):
 
 
 def test_eval_at_cc(discr, unit_sd):
-    if isinstance(discr, pg.VBDM1):
-        pytest.skip("No evaluation at the cell centers")
-
     Pi_child = discr.eval_at_cell_centers(unit_sd)
     Pi_super = pg.Discretization.eval_at_cell_centers(discr, unit_sd)
 
@@ -69,9 +66,6 @@ def test_interpolate_and_eval(discr, field, tilted, unit_sd, tilted_sd):
     # The functions are given in the ambient coordinates, and their evaluation at the
     # cell centers is in the ambient coordinates as well, projected on the plane of
     # the grid: f for a scalar, P f for a vector and P F P for a matrix
-    if isinstance(discr, pg.VBDM1):
-        pytest.skip("No evaluation at the cell centers")
-
     sd = tilted_sd if tilted else unit_sd
     P = sd.rotation_matrix.T @ sd.rotation_matrix
 
@@ -88,16 +82,12 @@ def test_interpolate_and_eval(discr, field, tilted, unit_sd, tilted_sd):
     assert np.allclose(eval_h, known.reshape((-1, sd.num_cells)).ravel())
 
 
-def test_inner_products_are_invariant_under_rotation(discr, field, unit_sd, request):
+def test_inner_products_are_invariant_under_rotation(discr, field, unit_sd):
     # Rotating the grid by Q, a field f to f(Q^T x), Q f(Q^T x) or Q f(Q^T x) Q^T for
     # a scalar, a vector or a matrix, and the tensor K to Q K Q^T, the inner products
     # of the interpolants do not change, since all the data are given in the ambient
     # coordinates. The matrices themselves change, unless the dofs do not depend on
     # the orientation of the grid, as the fluxes of the H(div) spaces
-    if isinstance(discr, pg.VBDM1):
-        request.applymarker(
-            pytest.mark.xfail(reason="Wrong on grids out of the xy plane, see #391")
-        )
 
     # The inner products of the discretization, without the ones not implemented
     methods = [
@@ -110,12 +100,10 @@ def test_inner_products_are_invariant_under_rotation(discr, field, unit_sd, requ
     ]
     methods = [method for method in methods if hasattr(discr, method)]
     no_lumped = (
-        pg.PwMConstants,
-        pg.PwMLinears,
+        pg.PwMPolynomials,
         pg.VecPwMConstants,
         pg.VecPwMLinears,
         pg.MatPwMConstants,
-        pg.VBDM1,
     )
     if isinstance(discr, no_lumped):
         methods = [method for method in methods if "lumped" not in method]
@@ -168,9 +156,6 @@ def check_method_on_grid(discr: pg.Discretization, sd: pg.Grid, method: str) -> 
     """
     Check that the method is defined on the grid, with a shape consistent with the dofs.
     """
-    if isinstance(discr, pg.VBDM1) and method == "eval_at_cell_centers":
-        pytest.skip("VBDM1 does not implement the evaluation at the cell centers")
-
     ndof = discr.ndof(sd)
     match method:
         case "assemble_mass_matrix":
