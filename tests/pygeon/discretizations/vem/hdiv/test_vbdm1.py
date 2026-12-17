@@ -39,17 +39,21 @@ def test_mass_matrix(discr, ref_square):
     assert matrix_equals(M.todense(), M_known)
 
 
-def test_mass_matrix_on_simplices(discr, unit_sd_2d):
-    # On triangles the mass matrix is the one of BDM1, also with a tensor and a weight
+def test_mass_matrix_on_simplices(discr, unit_sd):
+    # On segments and triangles the mass matrix is the one of BDM1, also with a tensor
+    # and a weight
+    if not discr.defined_on_dim[unit_sd.dim]:
+        pytest.skip(f"VBDM1 is not defined in {unit_sd.dim}D")
+
     K = np.array([[3.0, 1.0, 0.0], [1.0, 2.0, 0.0], [0.0, 0.0, 1.0]])
     params = {
-        pg.SECOND_ORDER_TENSOR: pg.constant_tensor(unit_sd_2d.num_cells, K),
-        pg.WEIGHT: 1 + unit_sd_2d.cell_centers[0],
+        pg.SECOND_ORDER_TENSOR: pg.constant_tensor(unit_sd.num_cells, K),
+        pg.WEIGHT: 1 + unit_sd.cell_centers[0],
     }
     data = pp.initialize_data({}, "test", params)
 
-    M = discr.assemble_mass_matrix(unit_sd_2d, data)
-    M_known = pg.BDM1("test").assemble_mass_matrix(unit_sd_2d, data)
+    M = discr.assemble_mass_matrix(unit_sd, data)
+    M_known = pg.BDM1("test").assemble_mass_matrix(unit_sd, data)
     assert matrix_equals(M.todense(), M_known.todense())
 
 
@@ -94,14 +98,15 @@ def test_eval_at_cell_nodes_3d(discr, unit_sd_3d):
 
 
 def test_assemble_gradient_moments(discr, unit_poly_sd):
-    # For a constant vector field, only the products with the gradients of x and y are
-    # nonzero, since the linear monomials have zero mean
+    # For a constant vector field, only the products with the gradients of the linear
+    # monomials are nonzero, since these have zero mean. Their gradients are the inverse
+    # of the diameter
     sd = unit_poly_sd
     num_pairs = discr.get_faces_of_cell_nodes(sd)[0].size
     q_at_nodes = np.repeat([2, -3], num_pairs)
 
     moments = discr.assemble_gradient_moments(sd) @ q_at_nodes
-    known = np.kron([2, -3, 0, 0, 0], sd.cell_volumes)
+    known = np.kron([2, -3, 0, 0, 0], sd.cell_volumes / sd.cell_diameters())
     assert np.allclose(moments, known), f"Moments {moments} != {known}"
 
 

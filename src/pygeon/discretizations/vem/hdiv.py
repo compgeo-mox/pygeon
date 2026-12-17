@@ -181,10 +181,10 @@ class VBDM1(pg.VDiscretization, pg.BDM1):
     which it takes the interpolation and the natural boundary condition, on polygonal
     grids.
 
-    At each node of a cell, the degrees of freedom of the two faces that meet there give
-    the value of the vector field, and the trace on each face is linear between these
+    At each node of a cell, the degrees of freedom of the faces that meet there give the
+    value of the vector field, and the trace on each face is linear between these
     values. The projection on the linear vector fields is computed from the trace. On
-    triangles, the mass matrix is the one of :class:`pg.BDM1`.
+    segments and triangles, the mass matrix is the one of :class:`pg.BDM1`.
     """
 
     poly_order = 1
@@ -193,8 +193,8 @@ class VBDM1(pg.VDiscretization, pg.BDM1):
     tensor_order = pg.VECTOR
     """Vector-valued discretization"""
 
-    defined_on_dim = np.array([False, False, True, False])
-    """Defined only on 2D grids"""
+    defined_on_dim = np.array([False, True, True, False])
+    """Defined on 1D and 2D grids"""
 
     def proj_to_PwPolynomials(self, sd: pg.Grid) -> sps.csc_array:
         r"""
@@ -205,12 +205,14 @@ class VBDM1(pg.VDiscretization, pg.BDM1):
         .. math::
 
             (\Pi q, \nabla m)_K = (q, \nabla m)_K, \quad
-            (\Pi q, x^\perp)_K = (q, x^\perp)_K
+            (\Pi q, r_{ij})_K = (q, r_{ij})_K
 
-        for all quadratic monomials :math:`m`, with :math:`x^\perp = (-x_2, x_1)` the
-        rotation around the cell center. The last product is also the one of a gradient,
-        since :math:`q \cdot x^\perp = (q_2, -q_1) \cdot \nabla |x|^2 / 2`. The
-        right-hand sides are given by :meth:`pg.VBDM1.assemble_gradient_moments`.
+        for all the monomials :math:`m` of :class:`pg.PwMQuadratics` and the rotations
+        :math:`r_{ij} = x_i e_j - x_j e_i` around the cell center, with :math:`i < j`.
+        There is no rotation in 1D, and one in 2D. The last product is also the one of a
+        gradient, since :math:`q \cdot r_{ij} = (q_j e_i - q_i e_j) \cdot \nabla |x|^2
+        / 2`. The right-hand sides are given by
+        :meth:`pg.VBDM1.assemble_gradient_moments`.
 
         Args:
             sd (pg.Grid): The grid.
@@ -218,64 +220,58 @@ class VBDM1(pg.VDiscretization, pg.BDM1):
         Returns:
             sps.csc_array: A sparse array in CSC format representing the projection from
                 VBDM1 to VecPwMLinears.
-
-        Raises:
-            NotImplementedError: If the grid is not two-dimensional.
         """
-        match sd.dim:
-            case 2:
-                # The rows are the test functions, i.e. the gradients of
-                # {x, y, x^2 / 2, xy, y^2 / 2} and the rotation (-y, x), in terms of the
-                # monomials (1, x, y) of the first component and then of the second one.
-                test_functions = np.array(
-                    [
-                        [1, 0, 0, 0, 0, 0],
-                        [0, 0, 0, 1, 0, 0],
-                        [0, 1, 0, 0, 0, 0],
-                        [0, 0, 1, 0, 1, 0],
-                        [0, 0, 0, 0, 0, 1],
-                        [0, 0, -1, 0, 1, 0],
-                    ]
-                )
-            case _:
-                raise NotImplementedError(
-                    f"VBDM1 is only implemented in 2D, not {sd.dim}D"
-                )
+        # The test functions in the basis of VecPwMLinears, one for each column: the
+        # gradients of the monomials, without the zero gradient of the constant
+        p2 = pg.PwMQuadratics(self.keyword)
+        gradients = p2.assemble_broken_grad_matrix(sd)[:, sd.num_cells :]
 
-        cell_identity = sps.eye_array(sd.num_cells)
-        coeffs = sps.kron(test_functions, cell_identity).tocsc()
-
-        # The left-hand side is given by the products of the test functions
-        mass = pg.VecPwMLinears(self.keyword).assemble_mass_matrix(sd)
-        lhs = coeffs @ mass @ coeffs.T
-
-        # The products with the gradients
+        # Their products with q
         moments = self.assemble_gradient_moments(sd)
         q_at_nodes = self.eval_at_cell_nodes(sd)
-        rhs_gradients = moments @ q_at_nodes
 
-        # The product with the rotation is the one of (q_2, -q_1) with the gradient of
-        # x^2 / 2 + y^2 / 2, so we sum the third and the fifth moments
-        pair_identity = sps.eye_array(q_at_nodes.shape[0] // 2)
-        rotated_q = sps.kron([[0, 1], [-1, 0]], pair_identity) @ q_at_nodes
-        rhs_rotation = sps.kron([[0, 0, 1, 0, 1]], cell_identity) @ moments @ rotated_q
+        test_blocks = [gradients]
+        rhs_blocks = [moments @ q_at_nodes]
 
-        rhs = sps.vstack((rhs_gradients, rhs_rotation)).tocsc()
+        # The sum of the squares |x|^2, among the linear monomials and the products of
+        # two coordinates
+        first, second = np.triu_indices(sd.dim)
+        is_square = np.concatenate((np.zeros(sd.dim), first == second))
+        squares = sps.kron(is_square[:, None], sps.eye_array(sd.num_cells))
+
+        linears_identity = sps.eye_array(gradients.shape[0] // sd.dim)
+        pairs_identity = sps.eye_array(q_at_nodes.shape[0] // sd.dim)
+
+        for i, j in zip(*np.triu_indices(sd.dim, k=1)):
+            # The matrix that maps the gradient of |x|^2 to 2 r_ij
+            rotation = np.zeros((sd.dim, sd.dim))
+            rotation[j, i] = 1
+            rotation[i, j] = -1
+            rotate = sps.kron(rotation, linears_identity)
+            test_blocks.append(rotate @ gradients @ squares)
+
+            # The product with q is the one of the gradient with q rotated backwards
+            rotated_q = sps.kron(rotation.T, pairs_identity) @ q_at_nodes
+            rhs_blocks.append(squares.T @ moments @ rotated_q)
+
+        # The left-hand side is given by the products of the test functions
+        test_functions = sps.hstack(test_blocks).tocsc()
+        mass = pg.VecPwMLinears(self.keyword).assemble_mass_matrix(sd)
+        lhs = test_functions.T @ mass @ test_functions
 
         # Ready to solve.
-        proj = pg.block_diag_solver(lhs, rhs)
+        proj = pg.block_diag_solver(lhs.tocsc(), sps.vstack(rhs_blocks).tocsc())
 
         # The projection is now in terms of the test functions, and we put it into the
         # basis of the VecPwMLinears.
-        return coeffs.T @ proj
+        return (test_functions @ proj).tocsc()
 
     def assemble_gradient_moments(self, sd: pg.Grid) -> sps.csc_array:
         r"""
         Assembles the products :math:`(q, \nabla m)_K` of a vector field, given by its
-        values at the nodes of the cell, with the gradients of the monomials
-        :math:`\{x, y, x^2 / 2, xy, y^2 / 2\}`, in the coordinates centered in the cell
-        and scaled with its diameter. On each face, :math:`q` is linear between the
-        values at the nodes. The products are computed with the integration by parts
+        values at the nodes of the cell, with the gradients of the monomials of
+        :class:`pg.PwMQuadratics`, without the constant one. The products are computed
+        with the integration by parts
 
         .. math::
 
@@ -285,7 +281,7 @@ class VBDM1(pg.VDiscretization, pg.BDM1):
         is replaced by its mean. This is exact for the linear vector fields.
 
         Args:
-            sd (pg.Grid): The two-dimensional grid.
+            sd (pg.Grid): The grid.
 
         Returns:
             sps.csc_array: The matrix with a row for each monomial and cell, with the
@@ -294,53 +290,77 @@ class VBDM1(pg.VDiscretization, pg.BDM1):
         """
         nodes, cells, faces = self.get_faces_of_cell_nodes(sd)
 
-        # The means on each cell of the products of the monomials {1, x, y}
-        p1 = pg.PwMLinears(self.keyword)
-        means = p1.compute_monomial_products(sd) / sd.cell_volumes
+        # The mean on each cell of the monomials, without the constant one. The products
+        # with the constant are in the first row
+        p2 = pg.PwMQuadratics(self.keyword)
+        means = p2.compute_monomial_products(sd)[0, 1:] / sd.cell_volumes
 
-        def eval_potentials(coords: np.ndarray) -> np.ndarray:
-            """
-            Helper function to evaluate each m minus its mean, at the given point of
-            each cell-node pair
-            """
-            _, x, y = p1.eval_at_coords(sd, coords, cells)
-            return np.array(
-                [
-                    x,
-                    y,
-                    (x**2 - means[1, 1, cells]) / 2,
-                    x * y - means[1, 2, cells],
-                    (y**2 - means[2, 2, cells]) / 2,
-                ]
-            )
+        # The value at the node contributes to the integrals on the faces of the cell
+        # that meet there. Subtract the mean of m, times the moment of the constant
+        trace_moments = self.compute_trace_moments(sd, p2, nodes, cells, faces)
+        integrals = trace_moments[1:] - means[:, None, cells] * trace_moments[0]
 
-        # The value at the node contributes to the integrals on the two faces of the
-        # cell that meet there
-        potentials_at_nodes = eval_potentials(sd.nodes[:, nodes])
-        data_IJ = np.zeros((5, sd.dim, nodes.size))
+        # The outward normals, scaled by the face area
+        orient = sd.cell_faces[faces, cells].toarray()
+        normals = (sd.rotation_matrix @ sd.face_normals)[:, faces] * orient
 
-        for face in faces:
-            # The trace is one at the node and zero at the other node of the face, so
-            # that Simpson's rule is exact
-            potentials_at_fc = eval_potentials(sd.face_centers[:, face])
-            integrals = (potentials_at_nodes + 2 * potentials_at_fc) / 6
+        # Sum over the faces of the pair
+        data_IJ = np.einsum("mfp,cfp->mcp", integrals, normals)
 
-            # The outward normal, scaled by the face area
-            orient = sd.cell_faces[face, cells]
-            normals = sd.rotation_matrix @ sd.face_normals[:, face] * orient
-
-            data_IJ += integrals[:, None] * normals
-
-        # Undo the scaling of the gradients
-        data_IJ *= sd.cell_diameters()[cells]
-
-        rows_I = cells + sd.num_cells * np.arange(5)[:, None, None]
+        rows_I = cells + sd.num_cells * np.arange(means.shape[0])[:, None, None]
         cols_J = np.arange(nodes.size) + nodes.size * np.arange(sd.dim)[:, None]
 
         rows_I = np.broadcast_to(rows_I, data_IJ.shape)
         cols_J = np.broadcast_to(cols_J, data_IJ.shape)
 
         return sps.csc_array((data_IJ.ravel(), (rows_I.ravel(), cols_J.ravel())))
+
+    def compute_trace_moments(
+        self,
+        sd: pg.Grid,
+        monomials: pg.PwMPolynomials,
+        nodes: np.ndarray,
+        cells: np.ndarray,
+        faces: np.ndarray,
+    ) -> np.ndarray:
+        r"""
+        Computes the means on the faces of the products :math:`\varphi_v m`, with
+        :math:`m` the monomials of a cell and :math:`\varphi_v` the function that gives
+        the trace on the face from the value at its node :math:`v`. This is the basis
+        function of :class:`pg.VLagrange1` on the face: one in 1D, and linear on the
+        segment in 2D.
+
+        Args:
+            sd (pg.Grid): The grid.
+            monomials (pg.PwMPolynomials): The space of the monomials.
+            nodes (np.ndarray): The node of each cell-node pair.
+            cells (np.ndarray): The cell of each pair.
+            faces (np.ndarray): The faces of each pair, of shape (sd.dim, num_pairs).
+
+        Returns:
+            np.ndarray: The means, of shape (num_monomials, sd.dim, num_pairs), with
+            the faces of the pair in the second axis.
+
+        Raises:
+            NotImplementedError: If the grid is not one- or two-dimensional.
+        """
+        match sd.dim:
+            case 1 | 2:
+                # In 2D, phi_v is one at the node and zero at the other node of the
+                # face, so that Simpson's rule is exact. In 1D the face is the node, and
+                # this is the value there
+                at_nodes = monomials.eval_at_coords(sd, sd.nodes[:, nodes], cells)
+                at_face_centers = [
+                    monomials.eval_at_coords(sd, sd.face_centers[:, face], cells)
+                    for face in faces
+                ]
+                values = at_nodes[:, None] + 2 * np.stack(at_face_centers, axis=1)
+
+                return values / (3 * sd.dim)
+            case _:
+                raise NotImplementedError(
+                    f"VBDM1 is only implemented in 1D and 2D, not {sd.dim}D"
+                )
 
     def get_faces_of_cell_nodes(
         self, sd: pg.Grid
