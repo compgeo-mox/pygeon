@@ -469,6 +469,27 @@ class PwPolynomials(pg.Discretization):
         """
         raise NotImplementedError("There's no zero discretization in PyGeoN (yet)")
 
+    def eval_local_basis_at_pts(self, dim: int, points: np.ndarray) -> np.ndarray:
+        r"""
+        Evaluates the local basis functions, i.e. the Lagrange basis of the degrees of
+        freedom, at points of a d-simplex, through their Bernstein coefficients,
+
+        .. math::
+
+            B_k(\lambda) V_k^{-1}.
+
+        Args:
+            dim (int): The dimension of the simplex.
+            points (np.ndarray): The barycentric coordinates of the points, one
+                point per column.
+
+        Returns:
+            np.ndarray: The values, one row per point and one column per basis
+            function.
+        """
+        basis = pg.BernsteinBasis(dim, self.poly_order)
+        return basis.eval_at_pts(points) @ basis.to_bernstein()
+
     def assemble_local_mass(self, dim: int) -> np.ndarray:
         r"""
         Computes the local mass matrix :math:`(\varphi_i, \varphi_j)_S` for
@@ -507,7 +528,7 @@ class PwPolynomials(pg.Discretization):
 
         with the values of the basis functions at the points :math:`\mu_q` given by
         the Bernstein polynomials there, :math:`B_k(\mu) V_k^{-1}`, see
-        :meth:`pg.BernsteinBasis.eval_lagrange`.
+        :meth:`eval_local_basis_at_pts`.
 
         Args:
             dim (int): The dimension of the grid.
@@ -516,8 +537,7 @@ class PwPolynomials(pg.Discretization):
             np.ndarray: Local lumped mass matrix for piecewise polynomials.
         """
         points, weights = self.get_lumped_quadrature(dim)
-        basis = pg.BernsteinBasis(dim, self.poly_order)
-        values = basis.eval_lagrange(points)
+        values = self.eval_local_basis_at_pts(dim, points)
 
         return values.T @ (weights[:, None] * values)
 
@@ -611,8 +631,8 @@ class PwPolynomials(pg.Discretization):
         are its values at the points :math:`\lambda_\beta` of order k + 1. From the
         degrees of freedom of order k, the Bernstein coefficients are
         :math:`V_k^{-1} u`, and the values follow from the Bernstein polynomials
-        :math:`B_k` at those points, see :meth:`pg.BernsteinBasis.eval_lagrange`, the
-        same on every cell,
+        :math:`B_k` at those points, see :meth:`eval_local_basis_at_pts`, the same on
+        every cell,
 
         .. math::
 
@@ -625,8 +645,8 @@ class PwPolynomials(pg.Discretization):
             sps.csc_array: The projection matrix.
         """
         k, dim = self.poly_order, sd.dim
-        basis, high = pg.BernsteinBasis(dim, k), pg.BernsteinBasis(dim, k + 1)
-        local = basis.eval_lagrange(high.lagrange_points())
+        high = pg.BernsteinBasis(dim, k + 1)
+        local = self.eval_local_basis_at_pts(dim, high.lagrange_points())
 
         # From the degrees of freedom of the order k to the ones of the order k + 1
         scaling = self.dof_scaling(sd, k + 1) / self.dof_scaling(sd, k)
@@ -640,7 +660,7 @@ class PwPolynomials(pg.Discretization):
         every cell. As in :meth:`proj_to_higher_PwPolynomials`, the values there
         follow from the Bernstein coefficients :math:`V_k^{-1} u` and the Bernstein
         polynomials at :math:`\lambda_c`, the same on every cell, see
-        :meth:`pg.BernsteinBasis.eval_lagrange`,
+        :meth:`eval_local_basis_at_pts`,
 
         .. math::
 
@@ -652,10 +672,8 @@ class PwPolynomials(pg.Discretization):
         Returns:
             sps.csc_array: The evaluation matrix.
         """
-        k, dim = self.poly_order, sd.dim
-        basis = pg.BernsteinBasis(dim, k)
-        barycenter = np.full((dim + 1, 1), 1 / (dim + 1))
-        local = basis.eval_lagrange(barycenter)
+        barycenter = np.full((sd.dim + 1, 1), 1 / (sd.dim + 1))
+        local = self.eval_local_basis_at_pts(sd.dim, barycenter)
 
         return self.assemble_from_local(local, np.ones(sd.num_cells))
 
@@ -686,8 +704,8 @@ class PwPolynomials(pg.Discretization):
 
         3. The interpolant is the polynomial with these values: its degrees of
            freedom u solve :math:`B_k(\mu) V_k^{-1} u = f(x_K(\mu))`, with the
-           values of the Lagrange basis at the points of
-           :meth:`pg.BernsteinBasis.eval_lagrange`, so that
+           values of the basis at the points of :meth:`eval_local_basis_at_pts`, so
+           that
 
            .. math::
 
@@ -705,8 +723,8 @@ class PwPolynomials(pg.Discretization):
         Returns:
             np.ndarray: The values of the degrees of freedom.
         """
-        k, dim = self.poly_order, sd.dim
-        basis = pg.BernsteinBasis(dim, k)
+        dim = sd.dim
+        basis = pg.BernsteinBasis(dim, self.poly_order)
 
         # The points inside the simplex, in barycentric coordinates
         center = 1 / (dim + 1)
@@ -723,7 +741,7 @@ class PwPolynomials(pg.Discretization):
         values = values.reshape((-1, sd.num_cells))
 
         # From the values at the points to the ones at the Lagrange points
-        local = np.linalg.inv(basis.eval_lagrange(points))
+        local = np.linalg.inv(self.eval_local_basis_at_pts(dim, points))
         return (local @ values).ravel()
 
 

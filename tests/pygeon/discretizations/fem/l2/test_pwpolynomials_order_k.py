@@ -49,6 +49,14 @@ def test_ndof(unit_sd, order):
     assert discr.ndof(unit_sd) == n_local * unit_sd.num_cells
 
 
+@pytest.mark.parametrize("dim", [1, 2, 3])
+def test_eval_local_basis_at_pts(dim, order):
+    # Each basis function is one at its Lagrange point and zero at the other ones
+    points = pg.BernsteinBasis(dim, order).lagrange_points()
+    values = classes[order]().eval_local_basis_at_pts(dim, points)
+    assert np.allclose(values, np.eye(points.shape[1]))
+
+
 def test_mass_is_exact(unit_sd, order):
     # The integral of a polynomial of the order of the space, with the mass matrix
     discr = classes[order]()

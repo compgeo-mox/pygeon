@@ -32,12 +32,6 @@ def test_change_of_basis(basis):
         assert np.allclose(basis.to_lagrange(), np.eye(len(basis.multi_indices)))
 
 
-def test_eval_lagrange(basis):
-    # Each Lagrange basis function is one at its point and zero at the other ones
-    values = basis.eval_lagrange(basis.lagrange_points())
-    assert np.allclose(values, np.eye(len(basis.multi_indices)))
-
-
 def test_mass(basis):
     # The integral of the partition of unity is the measure of the simplex
     assert np.isclose(basis.assemble_mass_matrix().sum(), 1)
