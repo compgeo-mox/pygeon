@@ -146,11 +146,45 @@ def test_drop_small_entries():
 
 def test_drop_small_entries_in_place():
     # an exact zero stored in the matrix is removed too
-    M = sps.csc_array((np.array([2.0, 0.0, 1e-12]), (np.arange(3), np.arange(3))))
+    data = np.array([2.0, 1.0, 1e-12, 0.0])
+    M = sps.csc_array((data, ([0, 1, 0, 1], [0, 1, 1, 0])))
     M_clean = pg.drop_small_entries(M)
 
     assert M_clean is M
-    assert M.nnz == 1
+    assert M.nnz == 2
+
+
+def test_drop_small_entries_with_contrast():
+    # The second dof belongs to a cell with small data: its entries are small in the
+    # first row but not in the second column, and the last one is round-off
+    M = sps.csc_array(np.array([[1.0, 1e-14, 1e-16], [1e-14, 2e-14, 0], [1e-16, 0, 1]]))
+    known = np.array([[1.0, 1e-14, 0], [1e-14, 2e-14, 0], [0, 0, 1]])
+
+    M_clean = pg.drop_small_entries(M)
+    assert np.array_equal(M_clean.toarray(), known), f"{M_clean.toarray()} != {known}"
+
+
+def test_drop_small_entries_of_rectangular_matrix():
+    # The second column has only round-off
+    M = pg.drop_small_entries(sps.csc_array(np.array([[1.0, 1e-16, 2.0]])))
+    assert np.array_equal(M.toarray(), [[1, 0, 2]]), f"{M.toarray()}"
+
+
+@pytest.mark.parametrize("discr_class", [pg.RT0, pg.BDM1, pg.RT1])
+def test_lumped_inverse_with_contrast(discr_class, unit_sd_2d):
+    # The inverse permeability has a contrast of 1e-14 between two parts of the grid.
+    # The product with the inverse is the identity, scaled by the diagonal
+    sd = unit_sd_2d
+    inv_K = pp.SecondOrderTensor(np.where(sd.cell_centers[0] < 0.5, 1e-14, 1.0))
+    data = pp.initialize_data({}, "test", {pg.SECOND_ORDER_TENSOR: inv_K})
+
+    L = discr_class("test").assemble_lumped_matrix(sd, data)
+    scaling = sps.diags_array(np.sqrt(L.diagonal()))
+    inv_scaling = sps.diags_array(1 / np.sqrt(L.diagonal()))
+    identity = inv_scaling @ L @ pg.assemble_inverse(L) @ scaling
+
+    error = np.abs(identity - sps.eye_array(L.shape[0])).max()
+    assert np.isclose(error, 0), f"Largest error {error}"
 
 
 def test_assemble_inverse_keeps_input():
