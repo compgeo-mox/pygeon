@@ -236,36 +236,6 @@ class PwPolynomials(pg.Discretization):
         """
         return sps.csc_array((0, self.ndof(sd)))
 
-    def get_vertex_dof_lookup_array(self, sd: pg.Grid) -> sps.csc_array:
-        """
-        Assembles a lookup matrix L with the property L[node, cell] = dof_index, the
-        degree of freedom of the basis function of the vertex node in cell, with the
-        sparsity of ``sd.cell_nodes()``. The vertices are the first d + 1 local
-        basis functions, so that the dof of the vertex i of the cell c is
-        i * num_cells + c.
-
-        Args:
-            sd (pg.Grid): The grid.
-
-        Returns:
-            sps.csc_array: The lookup matrix.
-
-        Raises:
-            NotImplementedError: For the piecewise constants, which have no degrees
-                of freedom at the vertices.
-        """
-        if self.poly_order == 0:
-            raise NotImplementedError("The piecewise constants have no vertex dofs")
-
-        # The dofs of the vertices of each cell, (num_cells, d + 1), in the order of
-        # the nodes of the cell in sd.cell_nodes()
-        nc = sd.num_cells
-        vertex_dofs = np.arange(sd.dim + 1) * nc + np.arange(nc)[:, None]
-
-        dof_array = sd.cell_nodes().astype(int)
-        dof_array.data = vertex_dofs.ravel()
-        return dof_array
-
     def assemble_broken_grad_matrix(self, sd: pg.Grid) -> sps.csc_array:
         r"""
         Assembles the broken (element-wise) gradient matrix for the given grid, from
@@ -359,10 +329,10 @@ class PwPolynomials(pg.Discretization):
 
             \Lambda_{ai} = \operatorname{diag}((\nabla \lambda_i)_a),
 
-        with the gradients of :meth:`compute_grad_lambda` repeated on all the degrees
-        of freedom of each cell. For k = 1 the gradient is in :class:`pg.PwConstants`,
-        whose degrees of freedom are the integrals on the cells, so that
-        :math:`\Lambda` is also multiplied by the cell volumes.
+        with the gradients of :meth:`pg.PwLinears.compute_barycentric_gradients`
+        repeated on all the degrees of freedom of each cell. For k = 1 the gradient is
+        in :class:`pg.PwConstants`, whose degrees of freedom are the integrals on the
+        cells, so that :math:`\Lambda` is also multiplied by the cell volumes.
 
         Args:
             sd (pg.Grid): The grid.
@@ -372,7 +342,7 @@ class PwPolynomials(pg.Discretization):
         """
         # The gradients, scaled to the degrees of freedom of the order k - 1
         low_order = self.poly_order - 1
-        gradients = self.compute_grad_lambda(sd)
+        gradients = pg.PwLinears().compute_barycentric_gradients(sd)
         gradients *= self.dof_scaling(sd, low_order)
 
         # The diagonal blocks Lambda_ai = diag((grad lambda_i)_a), with the values of
@@ -384,43 +354,6 @@ class PwPolynomials(pg.Discretization):
             for a in range(sd.dim)
         ]
         return sps.block_array(blocks).tocsc()
-
-    def compute_grad_lambda(self, sd: pg.Grid) -> np.ndarray:
-        r"""
-        Computes the gradients of the barycentric coordinates on each cell. On a cell
-        K, the gradient of :math:`\lambda_i` is normal to the face f opposite to the
-        vertex :math:`x_i`,
-
-        .. math::
-
-            \nabla \lambda_i = -\frac{s_{fK} \, n_f}{d \, |K|},
-
-        with :math:`n_f` the normal of f scaled by its area and :math:`s_{fK}` its
-        orientation in K, so that :math:`s_{fK} \, n_f` points out of K.
-
-        Args:
-            sd (pg.Grid): The grid.
-
-        Returns:
-            np.ndarray: The gradients, gradients[a, i, c] for the component a in the
-            plane or the line of the grid, the vertex i, and the cell c.
-        """
-        # Each face f of each cell c, with the node of c opposite to f. The node 0 is
-        # an entry equal to zero, which sps.find would drop
-        opposite_nodes = sd.compute_opposite_nodes().tocoo()
-        faces, cells = opposite_nodes.row, opposite_nodes.col
-
-        # The dof i * nc + c of the opposite node, the vertex i of c
-        vertex_dofs = self.get_vertex_dof_lookup_array(sd)[opposite_nodes.data, cells]
-
-        # The outward normals of the faces, in the plane of the grid
-        orientations = sd.cell_faces[faces, cells]
-        normals = sd.rotation_matrix @ (sd.face_normals[:, faces] * orientations)
-
-        # The gradients, one column per vertex dof, i.e. per vertex i and cell c
-        gradients = np.zeros((sd.dim, (sd.dim + 1) * sd.num_cells))
-        gradients[:, vertex_dofs] = -normals / (sd.dim * sd.cell_volumes[cells])
-        return gradients.reshape((sd.dim, sd.dim + 1, sd.num_cells))
 
     def assemble_stiff_matrix(
         self, sd: pg.Grid, _data: dict | None = None
@@ -846,22 +779,64 @@ class PwLinears(PwPolynomials):
         """
         return np.eye(dim + 1), np.full(dim + 1, 1 / (dim + 1))
 
-    def assemble_partial_lambda(self, sd: pg.Grid) -> sps.csc_array:
-        r"""
-        Assembles the derivatives :math:`\partial u / \partial \lambda_i` in the
-        barycentric coordinates, from :math:`\mathbb{P}_1(\Omega)` to
-        :math:`[\mathbb{P}_0(\Omega)]^{d + 1}`. Since the degrees of freedom are the
-        values at the vertices, :math:`u = \sum_i u_i \lambda_i` on each cell and the
-        derivative in :math:`\lambda_i` is the dof of the vertex i: the derivatives
-        are the identity.
+    def get_vertex_dof_lookup_array(self, sd: pg.Grid) -> sps.csc_array:
+        """
+        Assembles a lookup matrix L with the property L[node, cell] = dof_index, the
+        degree of freedom of the basis function of the vertex node in cell, with the
+        sparsity of ``sd.cell_nodes()``. The dof of the vertex i of the cell c is
+        i * num_cells + c.
 
         Args:
             sd (pg.Grid): The grid.
 
         Returns:
-            sps.csc_array: The identity, of size ndof.
+            sps.csc_array: The lookup matrix.
         """
-        return sps.eye_array(self.ndof(sd)).tocsc()
+        # The dofs of the vertices of each cell, (num_cells, d + 1), in the order of
+        # the nodes of the cell in sd.cell_nodes()
+        nc = sd.num_cells
+        vertex_dofs = np.arange(sd.dim + 1) * nc + np.arange(nc)[:, None]
+
+        dof_array = sd.cell_nodes().astype(int)
+        dof_array.data = vertex_dofs.ravel()
+        return dof_array
+
+    def compute_barycentric_gradients(self, sd: pg.Grid) -> np.ndarray:
+        r"""
+        Computes the gradients of the barycentric coordinates on each cell. On a cell
+        K, the gradient of :math:`\lambda_i` is normal to the face f opposite to the
+        vertex :math:`x_i`,
+
+        .. math::
+
+            \nabla \lambda_i = -\frac{s_{fK} \, n_f}{d \, |K|},
+
+        with :math:`n_f` the normal of f scaled by its area and :math:`s_{fK}` its
+        orientation in K, so that :math:`s_{fK} \, n_f` points out of K.
+
+        Args:
+            sd (pg.Grid): The grid.
+
+        Returns:
+            np.ndarray: The gradients, gradients[a, i, c] for the component a in the
+            plane or the line of the grid, the vertex i, and the cell c.
+        """
+        # Each face f of each cell c, with the node of c opposite to f. The node 0 is
+        # an entry equal to zero, which sps.find would drop
+        opposite_nodes = sd.compute_opposite_nodes().tocoo()
+        faces, cells = opposite_nodes.row, opposite_nodes.col
+
+        # The dof i * nc + c of the opposite node, the vertex i of c
+        vertex_dofs = self.get_vertex_dof_lookup_array(sd)[opposite_nodes.data, cells]
+
+        # The outward normals of the faces, in the plane of the grid
+        orientations = sd.cell_faces[faces, cells]
+        normals = sd.rotation_matrix @ (sd.face_normals[:, faces] * orientations)
+
+        # The gradients, one column per vertex dof, i.e. per vertex i and cell c
+        gradients = np.zeros((sd.dim, (sd.dim + 1) * sd.num_cells))
+        gradients[:, vertex_dofs] = -normals / (sd.dim * sd.cell_volumes[cells])
+        return gradients.reshape((sd.dim, sd.dim + 1, sd.num_cells))
 
 
 class PwQuadratics(PwPolynomials):
