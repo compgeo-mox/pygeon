@@ -218,7 +218,12 @@ class PwPolynomials(pg.Discretization):
             sps.csc_array: The assembled operator.
         """
         exact_local = pg.drop_small_entries(local)
-        return sps.kron(exact_local, sps.diags_array(cell_factors)).tocsc()
+        A = sps.kron(exact_local, sps.diags_array(cell_factors)).tocsc()
+
+        # On grids with one or two cells, kron stores the dense blocks of the diagonal
+        # matrix, with their zeros
+        A.eliminate_zeros()
+        return A
 
     def assemble_diff_matrix(self, sd: pg.Grid) -> sps.csc_array:
         """
@@ -593,7 +598,11 @@ class PwPolynomials(pg.Discretization):
 
         .. math::
 
-            B_k(\lambda_c) V_k^{-1}.
+            B_k(\lambda_c) V_k^{-1},
+
+        divided by :meth:`dof_scaling`. For the piecewise constants, the value is the
+        degree of freedom divided by the cell volume, on any grid, also not
+        simplicial.
 
         Args:
             sd (pg.Grid): The grid.
@@ -604,7 +613,8 @@ class PwPolynomials(pg.Discretization):
         barycenter = np.full((sd.dim + 1, 1), 1 / (sd.dim + 1))
         values_at_center = self.eval_local_basis_at_pts(sd.dim, barycenter)
 
-        return self._assemble_from_local(values_at_center, np.ones(sd.num_cells))
+        scaling = 1 / self.dof_scaling(sd, self.poly_order)
+        return self._assemble_from_local(values_at_center, scaling)
 
     def interpolate(
         self, sd: pg.Grid, func: Callable[[np.ndarray], np.ndarray]
@@ -721,20 +731,6 @@ class PwConstants(PwPolynomials):
         """
         ndof = self.ndof(sd)
         return sps.csc_array((sd.dim * ndof, ndof))
-
-    def eval_at_cell_centers(self, sd: pg.Grid) -> sps.csc_array:
-        """
-        Assembles the matrix for evaluating the discretization at the cell centers:
-        the value of each cell, i.e. its degree of freedom, the integral on the cell,
-        divided by the cell volume. It holds on any grid, also not simplicial.
-
-        Args:
-            sd (pg.Grid): The grid.
-
-        Returns:
-            sps.csc_array: The evaluation matrix.
-        """
-        return sps.csc_array(sps.diags_array(1 / sd.cell_volumes))
 
     def interpolate(
         self, sd: pg.Grid, func: Callable[[np.ndarray], np.ndarray]

@@ -82,3 +82,15 @@ def test_lumped_consistency(discr, unit_sd):
     integral_M = M_full @ one_interp
 
     assert np.allclose(integral_L, integral_M)
+
+
+def test_mass_matrix_on_two_cells(discr):
+    # On two cells, sps.kron stores the dense blocks of the diagonal matrix of the
+    # cell factors, with their zeros
+    sd = pg.unit_grid(1, 0.5, as_mdg=False)
+    sd.compute_geometry()
+    assert sd.num_cells == 2, sd.num_cells
+    M = discr.assemble_mass_matrix(sd)
+
+    num_nonzeros = np.count_nonzero(M.toarray())
+    assert M.nnz == num_nonzeros, f"{M.nnz} stored entries, {num_nonzeros} nonzero"
