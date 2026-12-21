@@ -24,7 +24,7 @@ def test_partition_of_unity(basis):
 
 def test_change_of_basis(basis):
     assert np.allclose(
-        basis.to_lagrange() @ basis.to_bernstein(),
+        basis.to_lagrange() @ basis.from_lagrange(),
         np.eye(len(basis.multi_indices)),
     )
     if basis.order <= 1:
@@ -53,7 +53,7 @@ def test_l2_projection(basis):
     # The polynomials of the order k - 1, written in this basis, are projected onto
     # themselves
     low = pg.BernsteinBasis(basis.dim, basis.order - 1)
-    low_in_basis = basis.to_bernstein() @ low.eval_at_pts(basis.lagrange_points())
+    low_in_basis = basis.from_lagrange() @ low.eval_at_pts(basis.lagrange_points())
     projection = low.assemble_l2_projection(basis) @ low_in_basis
     assert np.allclose(projection, np.eye(len(low.multi_indices)))
 

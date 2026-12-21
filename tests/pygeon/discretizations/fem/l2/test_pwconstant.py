@@ -54,7 +54,7 @@ def test_source(discr, unit_sd):
 
 
 def test_proj_to_lower_PwPolynomials(discr, unit_sd_2d):
-    with pytest.raises(NotImplementedError):
+    with pytest.raises(ValueError):
         discr.proj_to_lower_PwPolynomials(unit_sd_2d)
 
 

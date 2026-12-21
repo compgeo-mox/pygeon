@@ -54,7 +54,7 @@ class PwPolynomials(pg.Discretization):
 
         L \otimes \operatorname{diag}(w_K),
 
-    which is how all the generic methods are built, see :meth:`assemble_from_local`.
+    which is how all the generic methods are built, see ``_assemble_from_local``.
 
     **Bernstein basis.** The local matrices are computed in the Bernstein basis of
     :class:`pg.BernsteinBasis`, where the mass matrix, the derivatives, and the
@@ -71,7 +71,8 @@ class PwPolynomials(pg.Discretization):
     with :math:`V_n` the Bernstein--Vandermonde matrix of
     :meth:`pg.BernsteinBasis.to_lagrange`, from the Bernstein to the Lagrange
     coefficients, and :math:`V_n^{-1}` the one of
-    :meth:`pg.BernsteinBasis.to_bernstein`.
+    :meth:`pg.BernsteinBasis.from_lagrange`. The references for the Bernstein basis
+    are in :class:`pg.BernsteinBasis`.
 
     The generic methods hold for any order, so that a class of a higher order only
     needs to set :attr:`poly_order`. The classes of the orders 0, 1, and 2 override
@@ -155,7 +156,8 @@ class PwPolynomials(pg.Discretization):
         Returns:
             sps.csc_array: The mass matrix, of shape (ndof, ndof).
         """
-        return self.assemble_from_local_mass(sd, self.assemble_local_mass(sd.dim), data)
+        local_mass = self.assemble_local_mass(sd.dim)
+        return self._assemble_from_local_mass(sd, local_mass, data)
 
     def assemble_lumped_matrix(
         self, sd: pg.Grid, data: dict | None = None
@@ -176,11 +178,10 @@ class PwPolynomials(pg.Discretization):
         Returns:
             sps.csc_array: The assembled lumped matrix.
         """
-        return self.assemble_from_local_mass(
-            sd, self.assemble_local_lumped_mass(sd.dim), data
-        )
+        local_lumped_mass = self.assemble_local_lumped_mass(sd.dim)
+        return self._assemble_from_local_mass(sd, local_lumped_mass, data)
 
-    def assemble_from_local_mass(
+    def _assemble_from_local_mass(
         self, sd: pg.Grid, local_mass: np.ndarray, data: dict | None
     ) -> sps.csc_array:
         r"""
@@ -198,11 +199,11 @@ class PwPolynomials(pg.Discretization):
         """
         weight = pg.get_cell_data(sd, data, self.keyword, pg.WEIGHT)
         scaling = self.dof_scaling(sd, self.poly_order)
-        return self.assemble_from_local(
+        return self._assemble_from_local(
             local_mass, sd.cell_volumes * weight / scaling**2
         )
 
-    def assemble_from_local(
+    def _assemble_from_local(
         self, local: np.ndarray, cell_factors: np.ndarray
     ) -> sps.csc_array:
         r"""
@@ -287,9 +288,9 @@ class PwPolynomials(pg.Discretization):
 
         with the derivatives :math:`\partial` in the barycentric coordinates of
         :meth:`assemble_partial_lambda`, which do not depend on the cell, and the
-        gradients :math:`\Lambda` of the barycentric coordinates of
-        :meth:`assemble_grad_lambda`, which carry the geometry. The components are in
-        blocks of rows, as in :class:`pg.VecPwPolynomials`.
+        matrix :math:`\Lambda` of the gradients of the barycentric coordinates of
+        :meth:`assemble_grad_lambda`, which carries the geometry. The components are
+        in blocks of rows, as in :class:`pg.VecPwPolynomials`.
 
         Args:
             sd (pg.Grid): The grid.
@@ -297,25 +298,24 @@ class PwPolynomials(pg.Discretization):
         Returns:
             sps.csc_array: The assembled broken gradient matrix.
         """
-        partial = self.assemble_partial_lambda(sd)
-        Lambda = self.assemble_grad_lambda(sd)
+        partial_lambda = self.assemble_partial_lambda(sd)
+        grad_lambda = self.assemble_grad_lambda(sd)
 
         # The sum over the barycentric coordinates leaves round-off where the
         # gradients cancel, e.g. on the components where grad (lambda_i + lambda_j) = 0
-        return pg.drop_small_entries((Lambda @ partial).tocsc())
+        return pg.drop_small_entries((grad_lambda @ partial_lambda).tocsc())
 
     def assemble_partial_lambda(self, sd: pg.Grid) -> sps.csc_array:
         r"""
         Assembles the derivatives :math:`\partial u / \partial \lambda_i` in the
         barycentric coordinates, from :math:`\mathbb{P}_k(\Omega)` to
-        :math:`[\mathbb{P}_{k-1}(\Omega)]^{d + 1}`. They do not depend on the cell:
-        they map a polynomial of order k to one of order k - 1 in the same barycentric
-        coordinates. In the Bernstein basis they are the sparse matrices
-        :math:`D^B_i` of :meth:`pg.BernsteinBasis.assemble_partial_derivatives`, and
-        in the Lagrange bases of the degrees of freedom they are
-        :math:`V_{k-1} D^B_i V_k^{-1}`, with the Bernstein--Vandermonde matrices
-        :math:`V_k` of :meth:`pg.BernsteinBasis.to_lagrange`. Stacked, and the same on
-        every cell,
+        :math:`[\mathbb{P}_{k-1}(\Omega)]^{d + 1}`, one polynomial of order k - 1 for
+        each of the d + 1 barycentric coordinates. They do not depend on the cell. In
+        the Bernstein basis they are the sparse matrices :math:`D^B_i` of
+        :meth:`pg.BernsteinBasis.assemble_partial_derivatives`, and in the Lagrange
+        bases of the degrees of freedom they are :math:`V_{k-1} D^B_i V_k^{-1}`, with
+        the Bernstein--Vandermonde matrices :math:`V_k` of
+        :meth:`pg.BernsteinBasis.to_lagrange`. Stacked, and the same on every cell,
 
         .. math::
 
@@ -330,32 +330,39 @@ class PwPolynomials(pg.Discretization):
             coordinate.
         """
         dim, k = sd.dim, self.poly_order
-        basis, low = pg.BernsteinBasis(dim, k), pg.BernsteinBasis(dim, k - 1)
+        self_bern = pg.BernsteinBasis(dim, k)
+        low_bern = pg.BernsteinBasis(dim, k - 1)
 
-        # From the Lagrange coefficients of order k to the ones of order k - 1 through
-        # the Bernstein basis, one block of rows per barycentric coordinate
+        # From the Lagrange to the Bernstein coefficients of order k, and from the
+        # Bernstein to the Lagrange coefficients of order k - 1
+        from_lagrange = self_bern.from_lagrange()
+        to_lagrange = low_bern.to_lagrange()
+
+        # The derivatives in the Lagrange bases, one block of rows per barycentric
+        # coordinate
         local = [
-            low.to_lagrange() @ D_i @ basis.to_bernstein()
-            for D_i in basis.assemble_partial_derivatives()
+            to_lagrange @ D_i @ from_lagrange
+            for D_i in self_bern.assemble_partial_derivatives()
         ]
-        return self.assemble_from_local(np.vstack(local), np.ones(sd.num_cells))
+        return self._assemble_from_local(np.vstack(local), np.ones(sd.num_cells))
 
     def assemble_grad_lambda(self, sd: pg.Grid) -> sps.csc_array:
         r"""
-        Assembles the gradients of the barycentric coordinates of
-        :meth:`compute_grad_lambda` as the block matrix :math:`\Lambda`, from
-        :math:`[\mathbb{P}_{k-1}(\Omega)]^{d + 1}` to
-        :math:`[\mathbb{P}_{k-1}(\Omega)]^d`, that multiplies the derivative i by the
-        component a of :math:`\nabla \lambda_i` on each cell, with the diagonal blocks
+        Assembles the matrix :math:`\Lambda` that maps the derivatives in the d + 1
+        barycentric coordinates, in :math:`[\mathbb{P}_{k-1}(\Omega)]^{d + 1}`, to the
+        d components of the gradient, in :math:`[\mathbb{P}_{k-1}(\Omega)]^d`. By the
+        chain rule, the component a of the gradient is the sum over i of the
+        derivative in :math:`\lambda_i` times :math:`(\nabla \lambda_i)_a`, which is
+        constant on each cell, so that :math:`\Lambda` has the diagonal blocks
 
         .. math::
 
             \Lambda_{ai} = \operatorname{diag}((\nabla \lambda_i)_a),
 
-        whose values are repeated on all the degrees of freedom of each cell. For
-        k = 1 the gradient is in :class:`pg.PwConstants`, whose degrees of freedom are
-        the integrals on the cells, so that :math:`\Lambda` is also multiplied by the
-        cell volumes.
+        with the gradients of :meth:`compute_grad_lambda` repeated on all the degrees
+        of freedom of each cell. For k = 1 the gradient is in :class:`pg.PwConstants`,
+        whose degrees of freedom are the integrals on the cells, so that
+        :math:`\Lambda` is also multiplied by the cell volumes.
 
         Args:
             sd (pg.Grid): The grid.
@@ -365,14 +372,15 @@ class PwPolynomials(pg.Discretization):
         """
         # The gradients, scaled to the degrees of freedom of the order k - 1
         low_order = self.poly_order - 1
-        grad_lambda = self.compute_grad_lambda(sd) * self.dof_scaling(sd, low_order)
+        gradients = self.compute_grad_lambda(sd)
+        gradients *= self.dof_scaling(sd, low_order)
 
         # The diagonal blocks Lambda_ai = diag((grad lambda_i)_a), with the values of
         # each cell repeated on all its degrees of freedom of the order k - 1
         num_low = len(pg.BernsteinBasis(sd.dim, low_order).multi_indices)
-        grad_lambda = np.tile(grad_lambda, num_low)
+        gradients = np.tile(gradients, num_low)
         blocks = [
-            [sps.diags_array(grad_lambda[a, i]) for i in range(sd.dim + 1)]
+            [sps.diags_array(gradients[a, i]) for i in range(sd.dim + 1)]
             for a in range(sd.dim)
         ]
         return sps.block_array(blocks).tocsc()
@@ -394,15 +402,15 @@ class PwPolynomials(pg.Discretization):
             sd (pg.Grid): The grid.
 
         Returns:
-            np.ndarray: The gradients, grad_lambda[a, i, c] for the component a in the
+            np.ndarray: The gradients, gradients[a, i, c] for the component a in the
             plane or the line of the grid, the vertex i, and the cell c.
         """
-        # Each face f of each cell c, with the node of c opposite to f
+        # Each face f of each cell c, with the node of c opposite to f. The node 0 is
+        # an entry equal to zero, which sps.find would drop
         opposite_nodes = sd.compute_opposite_nodes().tocoo()
         faces, cells = opposite_nodes.row, opposite_nodes.col
 
-        # The dof i * nc + c of the basis function of the opposite node, the vertex i
-        # of c
+        # The dof i * nc + c of the opposite node, the vertex i of c
         vertex_dofs = self.get_vertex_dof_lookup_array(sd)[opposite_nodes.data, cells]
 
         # The outward normals of the faces, in the plane of the grid
@@ -410,9 +418,9 @@ class PwPolynomials(pg.Discretization):
         normals = sd.rotation_matrix @ (sd.face_normals[:, faces] * orientations)
 
         # The gradients, one column per vertex dof, i.e. per vertex i and cell c
-        grad_lambda = np.zeros((sd.dim, (sd.dim + 1) * sd.num_cells))
-        grad_lambda[:, vertex_dofs] = -normals / (sd.dim * sd.cell_volumes[cells])
-        return grad_lambda.reshape((sd.dim, sd.dim + 1, sd.num_cells))
+        gradients = np.zeros((sd.dim, (sd.dim + 1) * sd.num_cells))
+        gradients[:, vertex_dofs] = -normals / (sd.dim * sd.cell_volumes[cells])
+        return gradients.reshape((sd.dim, sd.dim + 1, sd.num_cells))
 
     def assemble_stiff_matrix(
         self, sd: pg.Grid, _data: dict | None = None
@@ -472,11 +480,7 @@ class PwPolynomials(pg.Discretization):
     def eval_local_basis_at_pts(self, dim: int, points: np.ndarray) -> np.ndarray:
         r"""
         Evaluates the local basis functions, i.e. the Lagrange basis of the degrees of
-        freedom, at points of a d-simplex, through their Bernstein coefficients,
-
-        .. math::
-
-            B_k(\lambda) V_k^{-1}.
+        freedom, at points of a d-simplex.
 
         Args:
             dim (int): The dimension of the simplex.
@@ -487,8 +491,10 @@ class PwPolynomials(pg.Discretization):
             np.ndarray: The values, one row per point and one column per basis
             function.
         """
-        basis = pg.BernsteinBasis(dim, self.poly_order)
-        return basis.eval_at_pts(points) @ basis.to_bernstein()
+        # The Bernstein polynomials at the points, times the Bernstein coefficients of
+        # the Lagrange basis functions
+        self_bern = pg.BernsteinBasis(dim, self.poly_order)
+        return self_bern.eval_at_pts(points) @ self_bern.from_lagrange()
 
     def assemble_local_mass(self, dim: int) -> np.ndarray:
         r"""
@@ -509,17 +515,17 @@ class PwPolynomials(pg.Discretization):
         Returns:
             np.ndarray: Local mass matrix for piecewise polynomials.
         """
-        basis = pg.BernsteinBasis(dim, self.poly_order)
+        self_bern = pg.BernsteinBasis(dim, self.poly_order)
         # From the Lagrange to the Bernstein coefficients, for the trial and the test
         # functions
-        to_bernstein = basis.to_bernstein()
-        return to_bernstein.T @ basis.assemble_mass_matrix() @ to_bernstein
+        from_lagrange = self_bern.from_lagrange()
+        return from_lagrange.T @ self_bern.assemble_mass_matrix() @ from_lagrange
 
     def assemble_local_lumped_mass(self, dim: int) -> np.ndarray:
         r"""
         Computes the local lumped mass matrix for piecewise polynomials, the
         approximation of the form :math:`(\varphi_i, \varphi_j)_S` by the quadrature
-        rule of :meth:`get_lumped_quadrature`, with :math:`\varphi_i, \varphi_j` the
+        rule of :meth:`get_lumping_quadrature`, with :math:`\varphi_i, \varphi_j` the
         local basis functions on a d-simplex :math:`S` with measure 1,
 
         .. math::
@@ -536,12 +542,12 @@ class PwPolynomials(pg.Discretization):
         Returns:
             np.ndarray: Local lumped mass matrix for piecewise polynomials.
         """
-        points, weights = self.get_lumped_quadrature(dim)
+        points, weights = self.get_lumping_quadrature(dim)
         values = self.eval_local_basis_at_pts(dim, points)
 
         return values.T @ (weights[:, None] * values)
 
-    def get_lumped_quadrature(self, dim: int) -> tuple[np.ndarray, np.ndarray]:
+    def get_lumping_quadrature(self, dim: int) -> tuple[np.ndarray, np.ndarray]:
         """
         Returns the quadrature rule of the lumped mass matrix on a d-simplex with
         measure 1.
@@ -583,19 +589,6 @@ class PwPolynomials(pg.Discretization):
         to a piecewise polynomial function of lower order in
         :math:`\mathbb{P}_{k-1}(\Omega)`, as the L2 projection on each cell.
 
-        In the Bernstein bases, the projection :math:`p = \Pi u` of order k - 1 is
-        the solution of :math:`(p, q)_K = (u, q)_K` for all q of order k - 1, i.e. of
-        :math:`M^B_{k-1,k-1} c_p = M^B_{k-1,k} c_u`, with :math:`M^B_{m,n}` the
-        inner products between the Bernstein bases of the orders m and n, see
-        :meth:`pg.BernsteinBasis.assemble_inner_product` and
-        :meth:`pg.BernsteinBasis.assemble_l2_projection`.
-        The factor :math:`|K|` cancels out, so that the local matrix is the same on
-        every cell and, in the Lagrange bases,
-
-        .. math::
-
-            \Pi = V_{k-1} \left( M^B_{k-1,k-1} \right)^{-1} M^B_{k-1,k} V_k^{-1}.
-
         Args:
             sd (pg.Grid): The grid.
 
@@ -603,22 +596,25 @@ class PwPolynomials(pg.Discretization):
             sps.csc_array: The projection matrix.
 
         Raises:
-            NotImplementedError: For the piecewise constants, of the lowest order.
+            ValueError: For the piecewise constants, of the lowest order.
         """
         k, dim = self.poly_order, sd.dim
         if k == 0:
-            raise NotImplementedError("No order below the piecewise constants")
+            raise ValueError("No order below the piecewise constants")
 
-        # On the reference simplex, the same on every cell: from the Lagrange to the
-        # Bernstein coefficients of order k, the L2 projection onto the Bernstein
-        # basis of order k - 1, and back to the Lagrange coefficients of order k - 1
-        basis, low = pg.BernsteinBasis(dim, k), pg.BernsteinBasis(dim, k - 1)
-        projection = low.assemble_l2_projection(basis)
-        local = low.to_lagrange() @ projection @ basis.to_bernstein()
+        # The L2 projection on the Bernstein basis of order k - 1, the same on every
+        # cell, since the cell volume cancels out of the inner products
+        self_bern = pg.BernsteinBasis(dim, k)
+        low_bern = pg.BernsteinBasis(dim, k - 1)
+        projection = low_bern.assemble_l2_projection(self_bern)
+
+        # From the Lagrange to the Bernstein coefficients of order k, the projection,
+        # and back to the Lagrange coefficients of order k - 1
+        local = low_bern.to_lagrange() @ projection @ self_bern.from_lagrange()
 
         # From the degrees of freedom of the order k to the ones of the order k - 1
         scaling = self.dof_scaling(sd, k - 1) / self.dof_scaling(sd, k)
-        return self.assemble_from_local(local, scaling)
+        return self._assemble_from_local(local, scaling)
 
     def proj_to_higher_PwPolynomials(self, sd: pg.Grid) -> sps.csc_array:
         r"""
@@ -645,12 +641,12 @@ class PwPolynomials(pg.Discretization):
             sps.csc_array: The projection matrix.
         """
         k, dim = self.poly_order, sd.dim
-        high = pg.BernsteinBasis(dim, k + 1)
-        local = self.eval_local_basis_at_pts(dim, high.lagrange_points())
+        high_bern = pg.BernsteinBasis(dim, k + 1)
+        values_at_high = self.eval_local_basis_at_pts(dim, high_bern.lagrange_points())
 
         # From the degrees of freedom of the order k to the ones of the order k + 1
         scaling = self.dof_scaling(sd, k + 1) / self.dof_scaling(sd, k)
-        return self.assemble_from_local(local, scaling)
+        return self._assemble_from_local(values_at_high, scaling)
 
     def eval_at_cell_centers(self, sd: pg.Grid) -> sps.csc_array:
         r"""
@@ -673,9 +669,9 @@ class PwPolynomials(pg.Discretization):
             sps.csc_array: The evaluation matrix.
         """
         barycenter = np.full((sd.dim + 1, 1), 1 / (sd.dim + 1))
-        local = self.eval_local_basis_at_pts(sd.dim, barycenter)
+        values_at_center = self.eval_local_basis_at_pts(sd.dim, barycenter)
 
-        return self.assemble_from_local(local, np.ones(sd.num_cells))
+        return self._assemble_from_local(values_at_center, np.ones(sd.num_cells))
 
     def interpolate(
         self, sd: pg.Grid, func: Callable[[np.ndarray], np.ndarray]
@@ -695,8 +691,8 @@ class PwPolynomials(pg.Discretization):
                \right), \qquad s = \frac{1}{\sqrt{d + 2}}.
 
            They are unisolvent for :math:`\mathbb{P}_k` as the Lagrange points,
-           being their image by a homothety, and, for k = 1, they are the Gauss points
-           of a quadrature rule of order 2.
+           since they are the Lagrange points scaled toward the barycenter, and, for
+           k = 1, they are the Gauss points of a quadrature rule of order 2.
 
         2. The function is evaluated at the points of each cell,
            :math:`x_K(\mu) = \sum_i \mu_i x_{K, i}`, with :math:`x_{K, i}` the
@@ -724,11 +720,11 @@ class PwPolynomials(pg.Discretization):
             np.ndarray: The values of the degrees of freedom.
         """
         dim = sd.dim
-        basis = pg.BernsteinBasis(dim, self.poly_order)
+        self_bern = pg.BernsteinBasis(dim, self.poly_order)
 
         # The points inside the simplex, in barycentric coordinates
         center = 1 / (dim + 1)
-        points = center + (basis.lagrange_points() - center) / np.sqrt(dim + 2)
+        points = center + (self_bern.lagrange_points() - center) / np.sqrt(dim + 2)
 
         # Their coordinates in each cell, ordered as the dofs, with the cells running
         # faster, and the values of f there, (num points, num_cells). With optimize,
@@ -741,8 +737,8 @@ class PwPolynomials(pg.Discretization):
         values = values.reshape((-1, sd.num_cells))
 
         # From the values at the points to the ones at the Lagrange points
-        local = np.linalg.inv(self.eval_local_basis_at_pts(dim, points))
-        return (local @ values).ravel()
+        values_to_dofs = np.linalg.inv(self.eval_local_basis_at_pts(dim, points))
+        return (values_to_dofs @ values).ravel()
 
 
 class PwConstants(PwPolynomials):
@@ -760,7 +756,7 @@ class PwConstants(PwPolynomials):
     defined_on_dim = np.array([True, True, True, True])
     """Defined also on the point grid"""
 
-    def get_lumped_quadrature(self, dim: int) -> tuple[np.ndarray, np.ndarray]:
+    def get_lumping_quadrature(self, dim: int) -> tuple[np.ndarray, np.ndarray]:
         """
         Returns the quadrature rule of the lumped mass matrix: the barycenter with
         the weight 1, so that the lumped mass matrix coincides with the mass matrix,
@@ -836,7 +832,7 @@ class PwLinears(PwPolynomials):
     poly_order = 1
     """Polynomial degree of the basis functions"""
 
-    def get_lumped_quadrature(self, dim: int) -> tuple[np.ndarray, np.ndarray]:
+    def get_lumping_quadrature(self, dim: int) -> tuple[np.ndarray, np.ndarray]:
         """
         Returns the quadrature rule of the lumped mass matrix: the vertices with the
         weight 1 / (dim + 1) each, so that the lumped mass matrix is diagonal.
@@ -898,7 +894,7 @@ class PwQuadratics(PwPolynomials):
         edge_alphas = multi_indices[dim + 1 :]
         return np.nonzero(edge_alphas)[1].reshape((-1, 2))
 
-    def get_lumped_quadrature(self, dim: int) -> tuple[np.ndarray, np.ndarray]:
+    def get_lumping_quadrature(self, dim: int) -> tuple[np.ndarray, np.ndarray]:
         r"""
         Returns the quadrature rule of the lumped mass matrix: the vertices with the
         weight :math:`1 / ((d + 1)(d + 2))` each and the barycenter with the weight

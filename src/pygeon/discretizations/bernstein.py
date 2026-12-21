@@ -162,7 +162,7 @@ class BernsteinBasis:
         """
         return self.eval_at_pts(self.lagrange_points())
 
-    def to_bernstein(self) -> np.ndarray:
+    def from_lagrange(self) -> np.ndarray:
         r"""
         The inverse of the Bernstein--Vandermonde matrix, which maps the Lagrange
         coefficients :math:`u` of a polynomial to its Bernstein coefficients
