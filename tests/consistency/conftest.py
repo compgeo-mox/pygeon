@@ -44,12 +44,10 @@ def no_lumped() -> tuple[type[pg.Discretization], ...]:
     The discretizations that do not implement the lumped mass matrix.
     """
     return (
-        pg.PwMConstants,
-        pg.PwMLinears,
+        pg.PwMPolynomials,
         pg.VecPwMConstants,
         pg.VecPwMLinears,
         pg.MatPwMConstants,
-        pg.VBDM1,
     )
 
 

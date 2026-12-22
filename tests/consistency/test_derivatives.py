@@ -31,7 +31,7 @@ def test_broken_directional_derivative(discr, field, tilted_sd):
     else:
         f = sp.Matrix([directional_derivative(u_i) for u_i in field])
 
-    low = pg.get_PwPolynomials(discr.poly_order - 1, discr.tensor_order)("test")
+    low = discr.get_PwPolynomials(discr.poly_order - 1, discr.tensor_order)("test")
     u_h = discr.interpolate(sd, pg.exact.to_callable(field))
     f_h = low.interpolate(sd, pg.exact.to_callable(f))
     vector_field = np.tile(beta[:, None], sd.num_cells)

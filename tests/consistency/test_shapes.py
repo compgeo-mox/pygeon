@@ -17,9 +17,6 @@ def check_method_on_grid(discr: pg.Discretization, sd: pg.Grid, method: str) -> 
     """
     Check that the method is defined on the grid, with a shape consistent with the dofs.
     """
-    if isinstance(discr, pg.VBDM1) and method == "eval_at_cell_centers":
-        pytest.skip("VBDM1 does not implement the evaluation at the cell centers")
-
     ndof = discr.ndof(sd)
     match method:
         case "assemble_mass_matrix":

@@ -20,7 +20,7 @@ inner_products = [
 
 @pytest.mark.parametrize("method", inner_products)
 def test_inner_products_are_invariant_under_rotation(
-    discr, field, unit_sd, method, no_lumped, request
+    discr, field, unit_sd, method, no_lumped
 ):
     # Rotating the grid by Q, a field f to f(Q^T x), Q f(Q^T x) or Q f(Q^T x) Q^T for
     # a scalar, a vector or a matrix, and the tensor K to Q K Q^T, the inner products
@@ -33,10 +33,6 @@ def test_inner_products_are_invariant_under_rotation(
         pytest.skip(f"{type(discr).__name__} has no lumped matrix")
     if "cosserat" in method and unit_sd.dim == 1:
         pytest.skip("No Cosserat inner products in 1D")
-    if isinstance(discr, pg.VBDM1):
-        request.applymarker(
-            pytest.mark.xfail(reason="Wrong on grids out of the xy plane, see #391")
-        )
 
     Q = pp.map_geometry.rotation_matrix(np.pi / 3, np.array([1.0, 2.0, 3.0]))
     rotated_sd = unit_sd.copy(keep_history=False)
