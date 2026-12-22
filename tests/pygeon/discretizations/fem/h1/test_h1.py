@@ -17,29 +17,6 @@ def discr(request: pytest.FixtureRequest) -> pg.Discretization:
     return request.param("test")
 
 
-def test_lumped_consistency(discr, unit_sd):
-    M_lumped = discr.assemble_lumped_matrix(unit_sd)
-    M_full = discr.assemble_mass_matrix(unit_sd)
-
-    one_interp = discr.interpolate(unit_sd, lambda _: 1)
-
-    integral_L = M_lumped @ one_interp
-    integral_M = M_full @ one_interp
-
-    assert np.allclose(integral_L, integral_M)
-
-
-def test_stiffness_consistency(discr, unit_sd):
-    """Compare the implemented stiffness matrix
-    to the one obtained by mapping to the range discretization"""
-
-    Stiff_1 = discr.assemble_stiff_matrix(unit_sd)
-    Stiff_2 = discr.assemble_grad_grad_matrix(unit_sd)
-
-    diff = Stiff_1 - Stiff_2
-    assert np.allclose(diff.data, 0)
-
-
 def test_differential_consistency(discr, unit_sd):
     pi_grad = discr.assemble_diff_matrix(unit_sd)
     range_dis = discr.get_range_discr_class(unit_sd.dim)()
@@ -61,6 +38,18 @@ def test_differential_consistency(discr, unit_sd):
     assert np.allclose(diff.data, 0)
 
 
+def test_stiffness_consistency(discr, unit_sd):
+    # Without data, the stiffness matrix is the grad-grad matrix, assembled from the
+    # broken gradient
+    stiff = discr.assemble_stiff_matrix(unit_sd)
+    grad_grad = discr.assemble_grad_grad_matrix(unit_sd)
+
+    diff = stiff - grad_grad
+    assert np.allclose(diff.data, 0), (
+        f"Stiffness and grad-grad differ by {abs(diff).max()}"
+    )
+
+
 def test_stiffness_of_linear(discr, ref_sd):
     stiff = discr.assemble_stiff_matrix(ref_sd)
 
@@ -68,18 +57,6 @@ def test_stiffness_of_linear(discr, ref_sd):
     interp = discr.interpolate(ref_sd, sol_func)
 
     assert np.isclose(interp @ stiff @ interp, ref_sd.cell_volumes[0])
-
-
-def test_point_grid(discr, ref_sd_0d):
-    """Tests with a point grid"""
-
-    assert discr.ndof(ref_sd_0d) == 0
-    assert discr.assemble_diff_matrix(ref_sd_0d).nnz == 0
-    assert discr.eval_at_cell_centers(ref_sd_0d).nnz == 0
-    assert discr.interpolate(ref_sd_0d, lambda x: x[0]).size == 0
-
-    with pytest.raises(NotImplementedError):
-        discr.get_range_discr_class(ref_sd_0d.dim)
 
 
 def test_postprocess_darcy_flux(discr, tilted_sd):

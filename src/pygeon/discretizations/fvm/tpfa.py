@@ -19,6 +19,9 @@ class TPFA(pg.FiniteVolumeDiscretization):
     Degrees of freedom are given by the cell center values.
     """
 
+    defined_on_dim = np.array([True, True, True, True])
+    """Defined on the grids of all dimensions"""
+
     def __init__(self, keyword: str = pg.UNITARY_DATA) -> None:
         """
         Initialize the TPFA object.

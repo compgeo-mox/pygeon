@@ -429,8 +429,15 @@ class SpanningTreeCosserat(SpanningTreeElasticity):
 
         Returns:
             sps.csc_array: The computed system matrix.
+
+        Raises:
+            NotImplementedError: If the grid is not three-dimensional.
         """
-        assert sd.dim == 3, "Only implemented the 3D Raviart-Thomas version."
+        if sd.dim != 3:
+            raise NotImplementedError(
+                f"The Cosserat spanning tree is only implemented in 3D, not in "
+                f"{sd.dim}D."
+            )
 
         # first we assemble the B matrix
         key = "tree"

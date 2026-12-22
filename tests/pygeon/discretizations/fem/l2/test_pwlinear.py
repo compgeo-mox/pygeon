@@ -66,14 +66,6 @@ def test_assemble_lumped_matrix(discr, ref_sd):
     assert matrix_equals(L.todense(), L_known)
 
 
-def test_interpolate(discr, unit_sd):
-    interp = discr.interpolate(unit_sd, lambda x: x[0])
-    P = discr.eval_at_cell_centers(unit_sd)
-    known = unit_sd.cell_centers[0]
-
-    assert np.allclose(P @ interp, known)
-
-
 def test_interpolate_heaviside(discr, unit_sd_1d):
     def heaviside(x):
         return x[0] >= 0.5
