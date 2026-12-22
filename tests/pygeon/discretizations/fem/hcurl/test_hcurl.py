@@ -25,18 +25,6 @@ def test_range_disc(discr):
     assert discr.get_range_discr_class(3) is pg.RT0
 
 
-def test_interp_eval_constants(discr, unit_sd_3d):
-    f = lambda _: np.array([2, 3, -1])
-    f_known = np.vstack([f(x) for x in unit_sd_3d.cell_centers.T]).T
-    f_known[unit_sd_3d.dim :, :] = 0
-    f_known = f_known.ravel()
-
-    P = discr.eval_at_cell_centers(unit_sd_3d)
-    f_interp = P @ discr.interpolate(unit_sd_3d, f)
-
-    assert np.allclose(f_interp, f_known)
-
-
 def test_broken_curl(discr, unit_sd_3d):
     range_disc = discr.get_range_discr_class(unit_sd_3d.dim)()
     proj_0 = pg.proj_to_PwPolynomials(range_disc, unit_sd_3d, discr.poly_order - 1)

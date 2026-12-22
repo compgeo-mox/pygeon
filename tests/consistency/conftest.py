@@ -39,6 +39,21 @@ def discr(discr_class: type[pg.Discretization], unit_sd: pg.Grid) -> pg.Discreti
 
 
 @pytest.fixture
+def no_lumped() -> tuple[type[pg.Discretization], ...]:
+    """
+    The discretizations that do not implement the lumped mass matrix.
+    """
+    return (
+        pg.PwMConstants,
+        pg.PwMLinears,
+        pg.VecPwMConstants,
+        pg.VecPwMLinears,
+        pg.MatPwMConstants,
+        pg.VBDM1,
+    )
+
+
+@pytest.fixture
 def field(discr_class: type[pg.Discretization]) -> sp.Expr | sp.Matrix:
     """
     A function in the space of discr_class, in the ambient coordinates: a polynomial

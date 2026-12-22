@@ -13,8 +13,9 @@ path in tests/pygeon:
   test_lagrange2.py.
 
 The tests outside tests/pygeon combine several source files, and so mirror none of
-them: the patch tests check the exactness of the discretizations where it is
-expected, the tutorials run the notebooks.
+them: the consistency tests check the properties shared by all the discretizations, the
+patch tests solve a PDE and check that the exact solution is recovered if it is in the
+discrete space, the tutorials run the notebooks.
 
 The check goes both ways: every source file must have its tests, and every test file
 must mirror a source file. The source files without tests yet are listed below as
