@@ -1,15 +1,28 @@
 """Solvers for linear systems with block-diagonal structure."""
 
+from typing import overload
+
 import numpy as np
 import scipy.sparse as sps
 import scipy.sparse.csgraph as csgraph
 
 
-def drop_small_entries(M: sps.sparray, rtol: float = 1e-10) -> sps.sparray:
+@overload
+def drop_small_entries(M: np.ndarray, rtol: float = 1e-10) -> np.ndarray: ...
+
+
+@overload
+def drop_small_entries(M: sps.sparray, rtol: float = 1e-10) -> sps.sparray: ...
+
+
+def drop_small_entries(
+    M: np.ndarray | sps.sparray, rtol: float = 1e-10
+) -> np.ndarray | sps.sparray:
     """
     Removes in place from M the entries whose absolute value is at most rtol times the
-    largest absolute value of M, which include the entries stored as exact zeros.
-    Pass a copy, e.g. ``M.copy()``, to keep M unchanged.
+    largest absolute value of M: a dense array has them set to zero, a sparse one no
+    longer stores them, nor the entries stored as exact zeros. Pass a copy, e.g.
+    ``M.copy()``, to keep M unchanged.
 
     Products such as :math:`P^T M P` leave round-off entries (about 1e-17 relative)
     where the exact value is zero. They change neither the matrix nor the solution,
@@ -18,16 +31,20 @@ def drop_small_entries(M: sps.sparray, rtol: float = 1e-10) -> sps.sparray:
     sparse direct solvers.
 
     Args:
-        M (sps.sparray): A sparse matrix in a format with explicit entries (CSC, CSR
-            or COO).
+        M (np.ndarray | sps.sparray): A dense array, or a sparse matrix in a format
+            with explicit entries (CSC, CSR or COO).
         rtol (float): Relative tolerance for removing small matrix entries.
             Defaults to 1e-10.
 
     Returns:
-        sps.sparray: M itself, without the small entries.
+        np.ndarray | sps.sparray: M itself, without the small entries.
     """
-    if M.nnz > 0:
-        M.data[np.abs(M.data) <= rtol * np.abs(M.data).max()] = 0
+    # The values of M: all the entries of a dense array, the stored ones of a sparse one
+    values = M if isinstance(M, np.ndarray) else M.data
+    if values.size > 0:
+        values[np.abs(values) <= rtol * np.abs(values).max()] = 0
+
+    if isinstance(M, sps.sparray):
         M.eliminate_zeros()
     return M
 

@@ -66,6 +66,12 @@ def test_assemble_lumped_matrix(discr, ref_sd):
     assert matrix_equals(L.todense(), L_known)
 
 
+def test_get_vertex_dof_lookup_array(discr, ref_sd):
+    # On a single cell, the vertex i has the dof i
+    vertex_dofs = discr.get_vertex_dof_lookup_array(ref_sd).toarray().ravel()
+    assert np.array_equal(vertex_dofs, np.arange(ref_sd.dim + 1)), vertex_dofs
+
+
 def test_interpolate_heaviside(discr, unit_sd_1d):
     def heaviside(x):
         return x[0] >= 0.5

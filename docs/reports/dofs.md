@@ -7,7 +7,7 @@ available in PyGeoN, and how they are laid out in the global solution vector.
 
 ## Scalar spaces
 
-### `Lagrange1` — $H^1$, piecewise linear ([source](https://github.com/compgeo-mox/pygeon/blob/main/src/pygeon/discretizations/fem/h1.py#L13))
+### `Lagrange1` — $H^1$, piecewise linear ([source](https://github.com/compgeo-mox/pygeon/blob/main/src/pygeon/discretizations/fem/h1.py#L135))
 
 One DOF per mesh **node**.
 
@@ -17,7 +17,7 @@ $$N_\text{dof} = N_\text{nodes}$$
 
 **DOF ordering.** DOF $n$ has global index $n$ (directly indexed by node number).
 
-### `Lagrange2` — $H^1$, piecewise quadratic ([source](https://github.com/compgeo-mox/pygeon/blob/main/src/pygeon/discretizations/fem/h1.py#L309))
+### `Lagrange2` — $H^1$, piecewise quadratic ([source](https://github.com/compgeo-mox/pygeon/blob/main/src/pygeon/discretizations/fem/h1.py#L291))
 
 One DOF per mesh **node** and one DOF per mesh **edge**.
 
@@ -27,7 +27,7 @@ $$N_\text{dof} = N_\text{nodes} + N_\text{edges}$$
 
 **DOF ordering.** All nodal DOFs come first (index = node number), followed by all edge DOFs (global index of edge $e$ = $N_\text{nodes} + e$).
 
-### `PwConstants` — $L^2$, piecewise constant ([source](https://github.com/compgeo-mox/pygeon/blob/main/src/pygeon/discretizations/fem/l2.py#L248))
+### `PwConstants` — $L^2$, piecewise constant ([source](https://github.com/compgeo-mox/pygeon/blob/main/src/pygeon/discretizations/fem/l2.py#L687))
 
 One DOF per mesh **cell**.
 
@@ -37,7 +37,7 @@ $$N_\text{dof} = N_\text{cells}$$
 
 **DOF ordering.** DOF $c$ has global index $c$ (directly indexed by cell number).
 
-### `PwLinears` — $L^2$, piecewise linear (broken) ([source](https://github.com/compgeo-mox/pygeon/blob/main/src/pygeon/discretizations/fem/l2.py#L386))
+### `PwLinears` — $L^2$, piecewise linear (broken) ([source](https://github.com/compgeo-mox/pygeon/blob/main/src/pygeon/discretizations/fem/l2.py#L754))
 
 $(d+1)$ DOFs per cell (one per local node), totalling:
 
@@ -47,11 +47,11 @@ $$N_\text{dof} = (d+1) \, N_\text{cells}$$
 
 **DOF ordering.** Cell index varies fastest: the $k$-th local basis function of cell $c$ has global index $k \cdot N_\text{cells} + c$.
 
-### `PwQuadratics` — $L^2$, piecewise quadratic (broken) ([source](https://github.com/compgeo-mox/pygeon/blob/main/src/pygeon/discretizations/fem/l2.py#L585))
+### `PwQuadratics` — $L^2$, piecewise quadratic (broken) ([source](https://github.com/compgeo-mox/pygeon/blob/main/src/pygeon/discretizations/fem/l2.py#L838))
 
 Piecewise degree-2 polynomials, discontinuous across cell boundaries. The local basis
-consists of all monomials of degree $\leq 2$, giving $\tfrac{(d+1)(d+2)}{2}$ DOFs per
-cell: one per vertex plus one per edge (midpoint) of each simplex. The total count is:
+is the Lagrange basis of degree 2, giving $\tfrac{(d+1)(d+2)}{2}$ DOFs per cell: one per
+vertex plus one per edge (midpoint) of each simplex. The total count is:
 
 $$N_\text{dof} = \frac{(d+1)(d+2)}{2}\,N_\text{cells}$$
 
@@ -59,7 +59,18 @@ $$N_\text{dof} = \frac{(d+1)(d+2)}{2}\,N_\text{cells}$$
 
 **DOF ordering.** Cell index varies fastest: the $k$-th local basis function of cell $c$ has global index $k \cdot N_\text{cells} + c$.
 
-### `RT0` — $H(\text{div})$, lowest-order Raviart–Thomas ([source](https://github.com/compgeo-mox/pygeon/blob/main/src/pygeon/discretizations/fem/hdiv.py#L13))
+### `PwPolynomials` of order $k$ — $L^2$, piecewise polynomial (broken) ([source](https://github.com/compgeo-mox/pygeon/blob/main/src/pygeon/discretizations/fem/l2.py#L11))
+
+The generic class behind the three above: a class of a higher order only sets `poly_order`.
+The local basis is the Lagrange basis of degree $k$, giving $\binom{d+k}{k}$ DOFs per cell:
+
+$$N_\text{dof} = \binom{d+k}{k}\,N_\text{cells}$$
+
+**DOF meaning.** For $k \geq 1$, each DOF is the function value at a point $\lambda = \alpha / k$ of the cell, in barycentric coordinates, with $\alpha \in \mathbb{N}^{d+1}$ and $|\alpha| = k$: first the vertices, then the points on the edges, on the faces, and in the interior, so that the orders 1 and 2 are the ones above. For $k = 0$ the DOF is the integral over the cell. The local operators are computed in the Bernstein basis of `BernsteinBasis` and changed to the Lagrange one.
+
+**DOF ordering.** Cell index varies fastest: the $i$-th local basis function of cell $c$ has global index $i \cdot N_\text{cells} + c$.
+
+### `RT0` — $H(\text{div})$, lowest-order Raviart–Thomas ([source](https://github.com/compgeo-mox/pygeon/blob/main/src/pygeon/discretizations/fem/hdiv.py#L110))
 
 One DOF per mesh **face**.
 
@@ -70,7 +81,7 @@ $$N_\text{dof} = N_\text{faces}$$
 **DOF ordering.** DOF $f$ has global index $f$ (directly indexed by face number).
 
 
-### `BDM1` — $H(\text{div})$, first-order Brezzi–Douglas–Marini ([source](https://github.com/compgeo-mox/pygeon/blob/main/src/pygeon/discretizations/fem/hdiv.py#L257))
+### `BDM1` — $H(\text{div})$, first-order Brezzi–Douglas–Marini ([source](https://github.com/compgeo-mox/pygeon/blob/main/src/pygeon/discretizations/fem/hdiv.py#L261))
 
 Like RT0 the normal flux across each face is the key quantity, but here the flux is
 allowed to vary *linearly* over the face. This requires one DOF per (face, node) pair.
@@ -86,7 +97,7 @@ $N_\text{faces}$ entries to the second node, and so on. The global index of DOF 
 is $f + i\,N_\text{faces}$, $i = 0,\ldots,d-1$.
 
 
-### `RT1` — $H(\text{div})$, first-order Raviart–Thomas ([source](https://github.com/compgeo-mox/pygeon/blob/main/src/pygeon/discretizations/fem/hdiv.py#L480))
+### `RT1` — $H(\text{div})$, first-order Raviart–Thomas ([source](https://github.com/compgeo-mox/pygeon/blob/main/src/pygeon/discretizations/fem/hdiv.py#L461))
 
 $d$ DOFs per face and $d$ DOFs per cell.
 
@@ -112,7 +123,7 @@ $$N_\text{dof} = N_\text{edges}$$
 **DOF ordering.** DOF $e$ has global index $e$ (directly indexed by edge number).
 
 
-### `NedelecF1` — $H(\text{curl})$, first-order Nédélec ([source](https://github.com/compgeo-mox/pygeon/blob/main/src/pygeon/discretizations/fem/hcurl.py#L161))
+### `NedelecF1` — $H(\text{curl})$, first-order Nédélec ([source](https://github.com/compgeo-mox/pygeon/blob/main/src/pygeon/discretizations/fem/hcurl.py#L192))
 
 Analogous to BDM1 but for tangential circulations: the tangential component along each
 edge is allowed to vary linearly, requiring one DOF per (edge, node) pair. Each edge
