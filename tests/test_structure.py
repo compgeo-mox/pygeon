@@ -18,9 +18,7 @@ patch tests solve a PDE and check that the exact solution is recovered if it is 
 discrete space, the tutorials run the notebooks.
 
 The check goes both ways: every source file must have its tests, and every test file
-must mirror a source file. The source files without tests yet are listed below as
-exceptions. The list can only shrink: when a file gets its tests, the check fails
-until it is removed from the list, so that no exception is left behind.
+must mirror a source file.
 """
 
 from pathlib import Path
@@ -28,10 +26,6 @@ from pathlib import Path
 # The root of the source and of the tests that mirror it
 SRC = Path(__file__).parents[1] / "src" / "pygeon"
 TESTS = Path(__file__).parent / "pygeon"
-
-# Exceptions: the source files without tests at the mirrored path, relative to
-# src/pygeon. See #356 for the plan to remove them
-SRC_WITHOUT_TESTS: set[str] = set()
 
 
 def mirrored_source(test_file: Path) -> str | None:
@@ -86,17 +80,8 @@ def test_sources_have_tests():
     # The source files mirrored by at least one test file
     tested = {mirrored_source(f) for f in structured_test_files()}
 
-    # The source files without tests must be exactly the exceptions: a new source file
-    # without tests makes the check fail, and so does an exception that now has tests,
-    # which must be removed from the list
     missing = sources - tested
-    new_missing = sorted(missing - SRC_WITHOUT_TESTS)
-    old_exceptions = sorted(SRC_WITHOUT_TESTS - missing)
-    assert missing == SRC_WITHOUT_TESTS, (
-        f"Source files without tests: {new_missing}. "
-        "Exceptions that now have tests, to remove from SRC_WITHOUT_TESTS: "
-        f"{old_exceptions}"
-    )
+    assert not missing, f"Source files without tests: {sorted(missing)}"
 
 
 def test_tests_have_sources():

@@ -39,7 +39,7 @@ Run them locally before pushing: do not use the CI as the test runner. Line leng
 - `tests/pygeon` mirrors `src/pygeon`: every source file has its own tests, in
   `tests/pygeon/a/test_b.py`, or in the folder `tests/pygeon/a/b/` for the files that
   define several discretizations. See `CONTRIBUTING.md`; `tests/test_structure.py`
-  checks it and lists the current exceptions.
+  checks it.
 - Tests of a property shared by all the discretizations go in `tests/consistency`, with
   one file per property. They run on all the discretizations, with an explicit skip
   for the ones where the property does not hold.

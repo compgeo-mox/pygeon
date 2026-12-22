@@ -21,8 +21,7 @@ one file per property and an explicit skip for the discretizations where a prope
 does not hold, in `tests/patch_tests`, which solve a PDE and check that the
 exact solution is recovered if it is in the discrete space, and in `tests/tutorials`.
 
-The structure is checked by `tests/test_structure.py`, which lists the current
-exceptions.
+The structure is checked by `tests/test_structure.py`.
 
 ## Use of AI tools
 
