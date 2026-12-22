@@ -7,15 +7,22 @@ import scipy.sparse.csgraph as csgraph
 
 def drop_small_entries(M: sps.sparray, rtol: float = 1e-10) -> sps.sparray:
     """
-    Removes in place from M the entries whose absolute value is at most rtol times the
-    largest absolute value of M, which include the entries stored as exact zeros.
-    Pass a copy, e.g. ``M.copy()``, to keep M unchanged.
+    Removes in place from M the entries whose absolute value is at most rtol times a
+    reference value, which include the entries stored as exact zeros. Pass a copy, e.g.
+    ``M.copy()``, to keep M unchanged.
 
     Products such as :math:`P^T M P` leave round-off entries (about 1e-17 relative)
     where the exact value is zero. They change neither the matrix nor the solution,
     but they couple degrees of freedom that are otherwise independent, which spoils
     the block structure seen by :func:`pg.assemble_inverse` and the fill-in of the
     sparse direct solvers.
+
+    In a square matrix, e.g. a mass matrix, the entries scale with the data, which can
+    vary by many orders of magnitude between the cells. The reference value is therefore
+    the smaller one between the largest absolute values of the row and of the column of
+    the entry. A rectangular matrix, e.g. a projection, does not depend on the data, and
+    can have rows or columns with only round-off entries: the reference value is the
+    largest absolute value of M.
 
     Args:
         M (sps.sparray): A sparse matrix in a format with explicit entries (CSC, CSR
@@ -26,9 +33,25 @@ def drop_small_entries(M: sps.sparray, rtol: float = 1e-10) -> sps.sparray:
     Returns:
         sps.sparray: M itself, without the small entries.
     """
-    if M.nnz > 0:
-        M.data[np.abs(M.data) <= rtol * np.abs(M.data).max()] = 0
-        M.eliminate_zeros()
+    values = np.abs(M.data)
+
+    if M.shape[0] == M.shape[1]:
+        # The row and the column of each entry, in the order of M.data
+        rows, cols = M.tocoo().coords
+
+        # The largest absolute value of each row and of each column
+        row_max = np.zeros(M.shape[0])
+        np.maximum.at(row_max, rows, values)
+        col_max = np.zeros(M.shape[1])
+        np.maximum.at(col_max, cols, values)
+
+        reference = np.minimum(row_max[rows], col_max[cols])
+    else:
+        reference = np.max(values, initial=0)
+
+    M.data[values <= rtol * reference] = 0
+    M.eliminate_zeros()
+
     return M
 
 
