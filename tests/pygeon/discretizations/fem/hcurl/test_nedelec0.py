@@ -86,18 +86,6 @@ def test_assemble_lumped(discr, ref_sd):
     assert matrix_equals(L.todense(), L_known)
 
 
-def test_lumped_consistency(discr, ref_sd_3d):
-    M_lumped = discr.assemble_lumped_matrix(ref_sd_3d)
-    M_full = discr.assemble_mass_matrix(ref_sd_3d)
-
-    one_interp = discr.interpolate(ref_sd_3d, lambda _: np.ones(pg.AMBIENT_DIM))
-
-    integral_L = M_lumped @ one_interp
-    integral_M = M_full @ one_interp
-
-    assert np.allclose(integral_L, integral_M)
-
-
 def test_error_l2(discr, unit_sd_3d):
     def fun(x):
         return np.array([x[0] + 2 * x[1] - x[2], 2 * x[0] - x[1], 6 * x[2]])

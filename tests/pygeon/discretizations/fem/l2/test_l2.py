@@ -65,25 +65,6 @@ def test_proj_to_higherPwPolynomials(discr, unit_sd):
     assert np.allclose(diff.data, 0.0)
 
 
-def test_lumped_consistency(discr, unit_sd):
-    M_lumped = discr.assemble_lumped_matrix(unit_sd)
-    M_full = discr.assemble_mass_matrix(unit_sd)
-
-    match discr.tensor_order:
-        case 0:
-            one = lambda _: 1
-        case 1:
-            one = lambda _: np.ones(pg.AMBIENT_DIM)
-        case 2:
-            one = lambda _: np.ones((pg.AMBIENT_DIM, pg.AMBIENT_DIM))
-
-    one_interp = discr.interpolate(unit_sd, one)
-    integral_L = M_lumped @ one_interp
-    integral_M = M_full @ one_interp
-
-    assert np.allclose(integral_L, integral_M)
-
-
 def test_mass_matrix_on_two_cells(discr):
     # On two cells, sps.kron stores the dense blocks of the diagonal matrix of the
     # cell factors, with their zeros

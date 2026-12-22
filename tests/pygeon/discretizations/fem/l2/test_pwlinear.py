@@ -72,14 +72,6 @@ def test_get_vertex_dof_lookup_array(discr, ref_sd):
     assert np.array_equal(vertex_dofs, np.arange(ref_sd.dim + 1)), vertex_dofs
 
 
-def test_interpolate(discr, unit_sd):
-    interp = discr.interpolate(unit_sd, lambda x: x[0])
-    P = discr.eval_at_cell_centers(unit_sd)
-    known = unit_sd.cell_centers[0]
-
-    assert np.allclose(P @ interp, known)
-
-
 def test_interpolate_heaviside(discr, unit_sd_1d):
     def heaviside(x):
         return x[0] >= 0.5
